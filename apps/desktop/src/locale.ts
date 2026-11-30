@@ -12,7 +12,11 @@ export function supportedLanguage(raw: string): Language {
   return locales.find((locale) => locale === base) ?? 'en';
 }
 
-const messages = {
+// One entry per locale, in `locales` order. The tuple type makes a missing
+// translation a compile error instead of a silent fallback to English.
+type Translation = readonly [string, string, string, string, string, string];
+
+export const messages = {
   files: ['Files', '文件', 'ファイル', 'Fichiers', 'Dateien', 'Файлы'],
   openFolder: ['Open folder', '打开文件夹', 'フォルダーを開く', 'Ouvrir un dossier', 'Ordner öffnen', 'Открыть папку'],
   closeFolder: ['Close folder', '关闭文件夹', 'フォルダーを閉じる', 'Fermer le dossier', 'Ordner schließen', 'Закрыть папку'],
@@ -60,6 +64,7 @@ const messages = {
   dismissError: ['Dismiss error', '关闭错误提示', 'エラーを閉じる', 'Masquer l’erreur', 'Fehler ausblenden', 'Скрыть ошибку'],
   diskConflict: ['The file changed on disk or cannot be read. Use Save As to keep your edits in another file.', '磁盘上的文件已变化或无法读取。请使用「另存为」将修改保存到其他文件。', 'ファイルが変更されたか、読み取れません。「名前を付けて保存」で変更を別のファイルに保存してください。', 'Le fichier a changé sur le disque ou est illisible. Utilisez « Enregistrer sous » pour conserver vos modifications.', 'Die Datei wurde auf dem Datenträger geändert oder ist nicht lesbar. Speichern Sie Ihre Änderungen über „Speichern unter“ in einer anderen Datei.', 'Файл изменён на диске или недоступен для чтения. Воспользуйтесь командой «Сохранить как», чтобы сохранить правки в другом файле.'],
   alreadyOpen: ['That file is already open in another tab', '该文件已在其他标签页打开', 'そのファイルは別のタブで開いています', 'Ce fichier est déjà ouvert dans un autre onglet', 'Diese Datei ist bereits in einem anderen Tab geöffnet', 'Этот файл уже открыт в другой вкладке'],
+  previewTooLarge: ['The preview is too large to display. Reduce the document or switch to Source.', '渲染后的预览过大，无法显示。请缩减文档内容或切换到源码模式。', 'プレビューが大きすぎて表示できません。文書を減らすか、ソース表示に切り替えてください。', 'L’aperçu est trop volumineux pour être affiché. Réduisez le document ou passez à la source.', 'Die Vorschau ist zu groß zum Anzeigen. Verkleinern Sie das Dokument oder wechseln Sie zur Quelle.', 'Предпросмотр слишком велик для отображения. Уменьшите документ или переключитесь в режим исходного текста.'],
   settings: ['Settings', '设置', '設定', 'Paramètres', 'Einstellungen', 'Настройки'],
   close: ['Close', '关闭', '閉じる', 'Fermer', 'Schließen', 'Закрыть'],
   language: ['Language', '界面语言', '表示言語', 'Langue', 'Sprache', 'Язык интерфейса'],
@@ -96,7 +101,7 @@ const messages = {
   matchCase: ['Match case', '区分大小写', '大文字と小文字を区別', 'Respecter la casse', 'Groß-/Kleinschreibung', 'Учитывать регистр'],
   regexp: ['RegExp', '正则表达式', '正規表現', 'Expression régulière', 'Regulärer Ausdruck', 'Регулярное выражение'],
   wholeWord: ['Whole word', '全字匹配', '単語単位', 'Mot entier', 'Ganzes Wort', 'Слово целиком'],
-} as const;
+} satisfies Record<string, Translation>;
 
 export type Message = keyof typeof messages;
 
@@ -111,7 +116,7 @@ export function useTranslation() {
 }
 
 export function localError(raw: string, language: Language) {
-  for (const key of ['diskConflict', 'alreadyOpen'] as const) {
+  for (const key of ['diskConflict', 'alreadyOpen', 'previewTooLarge'] as const) {
     if (raw === messages[key][0]) return translate(language, key);
   }
   return raw;

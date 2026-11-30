@@ -145,6 +145,35 @@ static int open_read(const char *path, FILE **out)
     return MDEDITOR_OK;
 }
 
+// A rename is only durable once the directory entry itself is on disk. The data
+// is already in place at this point, so a file system that rejects a directory
+// sync (or a full disk) must not be reported as a failed write.
+static void sync_directory(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    char *directory;
+    if (!slash) {
+        directory = strdup(".");
+    } else if (slash == path) {
+        directory = strdup("/");
+    } else {
+        size_t length = (size_t)(slash - path);
+        directory = malloc(length + 1);
+        if (directory) {
+            memcpy(directory, path, length);
+            directory[length] = '\0';
+        }
+    }
+    if (!directory)
+        return;
+    int fd = open(directory, O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        (void)fsync(fd);
+        close(fd);
+    }
+    free(directory);
+}
+
 static int write_atomic(const char *path, const char *data, size_t len)
 {
     static const char suffix[] = ".mdeditor-XXXXXX";
@@ -184,6 +213,8 @@ static int write_atomic(const char *path, const char *data, size_t len)
             ok = 0;
         if (ok)
             ok = rename(temp, path) == 0;
+        if (ok)
+            sync_directory(path);
         if (!ok)
             unlink(temp);
     }

@@ -203,7 +203,7 @@ function App({ settings }: { settings: SettingsState }) {
           if (previewHost.current?.parentElement) previewHost.current.parentElement.scrollTop = active.readingScrollTop;
         }
       } catch (error) {
-        if (!signal.aborted) setPreviewError(String(error));
+        if (!signal.aborted) setPreviewError(error instanceof Error ? error.message : String(error));
       }
     });
     return () => controller.abort();
@@ -443,7 +443,7 @@ function App({ settings }: { settings: SettingsState }) {
           <div className="preview-scroll" hidden={!reading} onScroll={(event) => {
             if (previewHost.current?.hasChildNodes()) active.readingScrollTop = event.currentTarget.scrollTop;
           }}>
-            {previewError && <p className="preview-error" role="alert">{previewError}</p>}
+            {previewError && <p className="preview-error" role="alert">{localError(previewError, language)}</p>}
             <article className="rendered reading" aria-label={t('readOnly')} ref={previewHost} />
           </div>
         </div>

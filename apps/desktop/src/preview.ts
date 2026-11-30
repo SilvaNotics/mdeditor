@@ -9,6 +9,12 @@ const MAX_HIGHLIGHT_TOTAL_LENGTH = 131_072;
 const MAX_IMAGE_REQUESTS = 64;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
+// The core rejects anything over 64 MiB, but a preview that large already means
+// seconds of main-thread DOM work and a second copy of the document in memory.
+// This matches the document limit and still allows a fourfold markup expansion.
+export const MAX_PREVIEW_HTML_LENGTH = 16 * 1024 * 1024;
+export const PREVIEW_TOO_LARGE = 'The preview is too large to display. Reduce the document or switch to Source.';
+
 const imageMime: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
 };
@@ -50,6 +56,8 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
 
 export async function buildPreview(html: string, load: LoadImage | null, signal: AbortSignal, renderDiagrams: RenderDiagrams) {
   signal.throwIfAborted();
+  // Parsing happens before sanitizing, so the cap has to come first.
+  if (html.length > MAX_PREVIEW_HTML_LENGTH) throw new Error(PREVIEW_TOO_LARGE);
   // Template contents stay inert while the browser builds the document tree.
   const template = document.createElement('template');
   template.innerHTML = html;

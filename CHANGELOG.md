@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Reject a save when the file was written after the disk check, and still save when only its timestamp moved.
+- Decline to display a preview whose rendered markup exceeds 16 MiB and report the limit instead.
+- Flush the parent directory after a save on Linux and macOS so a completed save survives a power loss.
+- Skip imported Obsidian values that reference variables the editor does not define.
+- Check that every interface message is translated for all six languages.
+
 ## v0.2.5
 
 - Match the native Windows title bar to the editor theme, style scrollbars, and let users resize sidebars and close the open folder.

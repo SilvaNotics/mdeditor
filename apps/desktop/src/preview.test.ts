@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest';
 import { render } from 'pele';
-import { buildPreview } from './preview';
+import { MAX_PREVIEW_HTML_LENGTH, PREVIEW_TOO_LARGE, buildPreview } from './preview';
+import { messages } from './locale';
 import type { RenderDiagrams } from './diagrams';
 
 const diagrams: RenderDiagrams = async (sources) => sources.map((source) => {
@@ -120,4 +121,12 @@ test('routes document images through the bounded loader even when markup supplie
   expect(result.querySelectorAll('img')).toHaveLength(1);
   expect(result.querySelector('img.preview-diagram')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
   expect([...result.querySelectorAll('.image-placeholder')].map((node) => node.textContent)).toEqual(['Local', 'Remote', 'Outside', 'Data']);
+});
+
+test('rejects markup over the preview budget before parsing it', async () => {
+  const tooLarge = '<p>' + 'x'.repeat(MAX_PREVIEW_HTML_LENGTH) + '</p>';
+  await expect(buildPreview(tooLarge, null, signal(), diagrams)).rejects.toThrow(PREVIEW_TOO_LARGE);
+  // The message is matched verbatim by `localError`, which localizes it for the UI.
+  expect(messages.previewTooLarge[0]).toBe(PREVIEW_TOO_LARGE);
+  expect(MAX_PREVIEW_HTML_LENGTH).toBeLessThan(64 * 1024 * 1024);
 });

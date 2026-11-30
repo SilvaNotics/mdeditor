@@ -24,6 +24,29 @@ struct Document {
     path: PathBuf,
     text: String,
     directory: Option<Dir>,
+    revision: Option<Revision>,
+}
+
+const CONFLICT: &str =
+    "The file changed on disk or cannot be read. Use Save As to keep your edits in another file.";
+
+/// The file identity observed when the snapshot was taken. The content
+/// comparison in `save` is the primary guard; this catches a write that lands
+/// after that comparison read, between it and the atomic replace.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Revision {
+    length: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl Revision {
+    fn capture(path: &Path) -> Option<Self> {
+        let metadata = fs::metadata(path).ok()?;
+        Some(Self {
+            length: metadata.len(),
+            modified: metadata.modified().ok(),
+        })
+    }
 }
 
 #[derive(Default)]
@@ -153,13 +176,18 @@ fn display_path(path: &Path) -> String {
 impl Documents {
     fn insert(&mut self, path: PathBuf, text: String) -> FileInfo {
         self.next_id = self.next_id.checked_add(1).expect("document IDs exhausted");
+        // The dialog is the authority grant; the handle only narrows later opens
+        // to the chosen directory and keeps them from following a swapped
+        // symlink, so an ambient handle here does not widen what the user allowed.
         let directory = path
             .parent()
             .and_then(|parent| Dir::open_ambient_dir(parent, ambient_authority()).ok());
+        let revision = Revision::capture(&path);
         let document = Document {
             path,
             text,
             directory,
+            revision,
         };
         let info = document.info(self.next_id);
         self.files.insert(self.next_id, document);
@@ -205,13 +233,26 @@ impl Documents {
 
     pub fn save(&mut self, id: u32, text: String) -> Result<FileInfo, String> {
         let document = self.files.get_mut(&id).ok_or("The document is closed")?;
-        if core::read(&document.path).ok().as_ref() != Some(&document.text) {
-            return Err("The file changed on disk or cannot be read. Use Save As to keep your edits in another file.".into());
+        let disk = core::read(&document.path).map_err(|_| CONFLICT.to_string())?;
+        if disk != document.text {
+            return Err(CONFLICT.to_string());
+        }
+        let revision = Revision::capture(&document.path);
+        if revision != document.revision {
+            // The file's metadata moved since the snapshot was read. Confirm the
+            // content once more so a write that landed after the comparison above
+            // is detected instead of being replaced.
+            let confirm = core::read(&document.path).map_err(|_| CONFLICT.to_string())?;
+            if confirm != document.text {
+                return Err(CONFLICT.to_string());
+            }
+            document.revision = revision;
         }
         if text != document.text {
             core::write(&document.path, &text)?;
             document.text = text;
         }
+        document.revision = Revision::capture(&document.path);
         Ok(document.info(id))
     }
 
@@ -307,6 +348,30 @@ mod tests {
         assert!(workspace.resolve(&["subdirectory/../a.md".into()]).is_err());
         tabs.close(second);
         tabs.close(copied.id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_tolerates_a_metadata_refresh_with_identical_content() {
+        let root = std::env::temp_dir().join(format!("mdeditor-revision-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("notes.md");
+        fs::write(&path, "A").unwrap();
+
+        let mut tabs = Documents::default();
+        let id = tabs.open(&path).unwrap().file.id;
+        // A sync tool may rewrite identical bytes, which moves the timestamp
+        // without changing anything the editor would have to merge.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(&path, "A").unwrap();
+        tabs.save(id, "A".into()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "A");
+
+        fs::write(&path, "outside edit").unwrap();
+        assert!(tabs.save(id, "editor changes".into()).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "outside edit");
+
+        tabs.close(id);
         fs::remove_dir_all(root).unwrap();
     }
 }
