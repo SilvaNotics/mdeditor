@@ -305,6 +305,8 @@ mod tests {
         );
         assert!(workspace.resolve(&["..".into()]).is_err());
         assert!(workspace.resolve(&["subdirectory/../a.md".into()]).is_err());
+        tabs.close(second);
+        tabs.close(copied.id);
         fs::remove_dir_all(root).unwrap();
     }
 }
