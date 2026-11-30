@@ -1,0 +1,51 @@
+#include "mdeditor.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(condition) do { \
+    if (!(condition)) { fprintf(stderr, "line %d: %s\n", __LINE__, #condition); exit(1); } \
+} while (0)
+
+int main(void)
+{
+    const char *path = "mdeditor-\xe4\xb8\xad\xe6\x96\x87.md";
+    const char text[] = "\xef\xbb\xbf# title\r\n\xe4\xb8\xad\xe6\x96\x87\r\n";
+    const char invalid[] = "\xed\xa0\x80";
+    mdeditor_buffer output;
+    CHECK(mdeditor_write_file(path, "", 0) == MDEDITOR_OK);
+    CHECK(mdeditor_read_file(path, &output) == MDEDITOR_OK);
+    CHECK(output.len == 0);
+    mdeditor_free(output.data);
+    CHECK(mdeditor_write_file(path, text, sizeof text - 1) == MDEDITOR_OK);
+    CHECK(mdeditor_write_file(path, invalid, sizeof invalid - 1) == MDEDITOR_UTF8);
+    CHECK(mdeditor_read_file(path, &output) == MDEDITOR_OK);
+    CHECK(output.len == sizeof text - 1 && memcmp(output.data, text, output.len) == 0);
+    mdeditor_free(output.data);
+    CHECK(mdeditor_write_file("missing-mdeditor-dir/doc.md", text, sizeof text - 1) == MDEDITOR_IO);
+    CHECK(mdeditor_write_file(".", text, sizeof text - 1) == MDEDITOR_IO);
+
+    FILE *invalid_file = fopen("invalid.md", "wb");
+    CHECK(invalid_file != NULL);
+    CHECK(fwrite(invalid, 1, sizeof invalid - 1, invalid_file) == sizeof invalid - 1);
+    CHECK(fclose(invalid_file) == 0);
+    CHECK(mdeditor_read_file("invalid.md", &output) == MDEDITOR_UTF8);
+    CHECK(remove("invalid.md") == 0);
+
+    const char markdown[] = "\xef\xbb\xbf# Title\n\n| A |\n| - |\n| B |\n\n"
+        "- [x] done\n\n~~gone~~ $x$\n\n$$\nx^2\n$$\n\n<script>x</script>\n\n"
+        "```mermaid\nflowchart TD\n```\n";
+    CHECK(mdeditor_render(markdown, sizeof markdown - 1, 1, &output) == MDEDITOR_OK);
+    CHECK(strstr(output.data, "<h1>Title</h1>") && strstr(output.data, "<table>"));
+    CHECK(strstr(output.data, "checkbox") && strstr(output.data, "<del>gone</del>"));
+    CHECK(strstr(output.data, "<x-equation>x</x-equation>"));
+    CHECK(strstr(output.data, "<x-equation type=\"display\">"));
+    CHECK(!strstr(output.data, "<script>") && strstr(output.data, "language-mermaid"));
+    mdeditor_free(output.data);
+    CHECK(mdeditor_render(markdown, sizeof markdown - 1, 0, &output) == MDEDITOR_OK);
+    CHECK(strstr(output.data, "$x$") && !strstr(output.data, "<x-equation"));
+    mdeditor_free(output.data);
+    CHECK(mdeditor_render("", 0, 0, &output) == MDEDITOR_OK && output.len == 0);
+    mdeditor_free(output.data);
+    return 0;
+}

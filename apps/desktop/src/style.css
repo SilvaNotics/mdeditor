@@ -1,0 +1,60 @@
+:root {
+  font-family: Inter, Geist, system-ui, sans-serif;
+  color: #202b3d;
+  background: #f6f8fb;
+  font-synthesis: none;
+  --line: #dce3ed;
+  --muted: #52627a;
+  --blue: #254fd5;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; height: 100vh; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1rem; }
+.document-name, nav, .dialog-actions, .statusbar > span { display: flex; align-items: center; gap: .45rem; }
+.document-name { min-width: 0; gap: .6rem; }
+.document-name strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mark { display: inline-flex; gap: .12rem; align-items: center; padding: .3rem .4rem; border-radius: .35rem; color: white; background: #233b72; font-size: .8rem; }
+.mark span { color: #b6d5ff; }
+.dirty { flex: 0 0 .5rem; width: .5rem; height: .5rem; border-radius: 50%; background: #9e580d; }
+button { border: 1px solid var(--line); border-radius: .35rem; background: white; color: inherit; padding: .4rem .75rem; font: inherit; font-size: .84rem; white-space: nowrap; cursor: pointer; }
+button:hover { border-color: #a7b8d1; background: #f2f6fd; }
+button:focus-visible { outline: 2px solid #2955d4; outline-offset: 2px; }
+button:disabled { opacity: .65; cursor: progress; }
+button.primary { color: white; background: var(--blue); border-color: var(--blue); }
+button.primary:hover { background: #1943c0; }
+.workspace { grid-row: 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; background: white; }
+.pane + .pane { border-inline-start: 1px solid var(--line); }
+.pane-label { padding: .55rem .9rem; background: #eef2f8; border-bottom: 1px solid var(--line); color: #3b4c65; font-size: .73rem; font-weight: 650; }
+.editor-host, .cm-editor, .preview-scroll { height: 100%; }
+.cm-editor .cm-scroller { font-family: var(--mono); font-size: .88rem; line-height: 1.65; }
+.cm-editor .cm-content { padding-block: .9rem; }
+.cm-editor .cm-line { padding-inline: .65rem; }
+.cm-editor .cm-gutters { background: #f7f9fd; color: #586780; border-color: var(--line); }
+.cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: #eef3fd; }
+.cm-editor.cm-focused { outline: none; }
+.preview-scroll { overflow: auto; padding: 1rem clamp(.9rem, 3.5vw, 2.8rem) 3rem; }
+.rendered { line-height: 1.6; overflow-wrap: anywhere; margin-inline: auto; max-width: 52rem; }
+.rendered > :first-child { margin-top: 0; }
+.rendered h1, .rendered h2, .rendered h3 { line-height: 1.2; }
+.rendered a { color: #244fb8; }
+.rendered img { display: inline-block; max-width: 100%; height: auto; }
+.rendered .preview-diagram { display: block; margin: 1rem auto; }
+.rendered code { font-family: var(--mono); background: #edf2f9; padding: .1em .25em; border-radius: .2rem; }
+.rendered pre { padding: .8rem; background: #edf2f9; overflow-x: auto; }
+.rendered pre code { padding: 0; }
+.rendered table { border-collapse: collapse; }
+.rendered th, .rendered td { border: 1px solid var(--line); padding: .3rem .55rem; }
+.rendered blockquote { margin-inline: 0; color: var(--muted); border-inline-start: 3px solid #afbfda; padding-inline-start: 1rem; }
+.rendered hr { border: 0; border-top: 1px solid var(--line); }
+.rendered .katex-display { overflow: auto hidden; padding: .2rem; }
+.preview-error, .image-placeholder { color: #8c3d20; overflow-wrap: anywhere; }
+.banner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; background: #fff1e5; color: #7c351d; padding: .35rem 1rem; }
+.statusbar { display: flex; justify-content: space-between; padding: .45rem .9rem; color: var(--muted); font-size: .74rem; }
+.status-divider { height: .75rem; border-inline-start: 1px solid #bfcadd; }
+::backdrop { background: rgb(20 33 54 / 42%); }
+dialog { padding: 1.25rem; min-width: min(25rem, 90vw); border: 1px solid var(--line); border-radius: .65rem; color: inherit; }
+dialog h2 { margin: 0; font-size: 1.15rem; }
+.dialog-actions { justify-content: flex-end; margin-top: 1.3rem; }
