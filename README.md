@@ -82,7 +82,7 @@ Run the command for your host from `apps/desktop`. Build each macOS architecture
 
 From the repository root, run `python scripts/package.py --installer` with Python 3 to collect the installer and create a portable archive in `build/packages/`. Use `python3` if that is the Python 3 command on your system. Portable archives are limited to 20,000,000 bytes.
 
-GitHub Actions runs tests on pull requests and pushes to `main`. Pushes to `main` and manual runs on `main` also upload both packages for each architecture to the workflow run. A `vMAJOR.MINOR.PATCH` tag matching the app version publishes all eight assets to GitHub Releases after all four builds pass.
+GitHub Actions runs tests on pull requests and pushes to `main`. Pushes to `main` and manual runs on `main` also upload both packages for each architecture to the workflow run. A `vMAJOR.MINOR.PATCH` tag matching the app version publishes all eight assets to GitHub Releases after all four builds pass. A successful push build on `main` also publishes if its commit has the matching version tag. To publish from an existing successful `main` push build, run **Build and release** on `main` with its `release_run_id`. The build commit must match the version tag.
 
 ## Markdown and file handling
 
