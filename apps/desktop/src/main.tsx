@@ -13,6 +13,7 @@ import { FileTree, type FileInfo, type Folder, type OpenedFile } from './workspa
 import { collectHeadings, type Heading } from './markdown-structure';
 import { livePreview } from './live-preview';
 import { Autosave } from './autosave';
+import { ThemeMenu } from './theme-menu';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
@@ -284,6 +285,7 @@ function App() {
         <button disabled={working} onClick={() => void perform('open')}>Open…</button>
         <button disabled={working} onClick={() => void perform('saveAs')}>Save As…</button>
         <button className="primary" disabled={working} onClick={() => void perform('save')}>Save</button>
+        <ThemeMenu />
       </nav>
     </header>
     <nav className="tabs" aria-label="Open documents">

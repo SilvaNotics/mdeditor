@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod config;
 mod core;
 mod documents;
 mod images;
@@ -181,6 +182,22 @@ async fn read_preview_image(
     .await
 }
 
+fn app_config(app: &AppHandle) -> Result<config::Config, String> {
+    config::locate(std::env::current_exe(), || {
+        app.path().home_dir().map_err(|error| error.to_string())
+    })
+}
+
+#[tauri::command]
+async fn load_themes(app: AppHandle) -> Result<config::ThemeSettings, String> {
+    background(move || app_config(&app)?.themes()).await
+}
+
+#[tauri::command]
+async fn select_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    background(move || app_config(&app)?.select(&theme)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(OpenDocuments::default())
@@ -194,7 +211,9 @@ fn main() {
             save_document,
             close_document,
             render_markdown,
-            read_preview_image
+            read_preview_image,
+            load_themes,
+            select_theme
         ])
         .run(tauri::generate_context!())
         .expect("failed to run MDEditor");

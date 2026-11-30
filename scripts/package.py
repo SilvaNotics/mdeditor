@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'apps' / 'desktop' / 'src-tauri'
 MAX_BYTES = 20_000_000
+PORTABLE_MARKER = ".mdeditor-portable"
 
 
 def package():
@@ -31,15 +32,25 @@ def package():
         raise SystemExit('Dependency notices are missing. Build with the Tauri CLI first.')
 
     with TemporaryDirectory(dir=output) as staging:
+        marker = Path(staging) / PORTABLE_MARKER
+        marker.touch()
         if system == 'darwin':
             bundle = target / 'bundle' / 'macos' / f"{config['productName']}.app"
             if not (bundle / 'Contents' / 'Resources' / 'licenses' / notices.name).is_file():
                 raise SystemExit('Build the macOS app bundle with its license resources first.')
             archive = Path(staging) / f'{name}.zip'
-            subprocess.run(['ditto', '-c', '-k', '--keepParent', bundle, archive], check=True)
+            portable = Path(staging) / name
+            portable.mkdir()
+            subprocess.run(['ditto', bundle, portable / bundle.name], check=True)
+            marker.replace(portable / marker.name)
+            subprocess.run(['ditto', '-c', '-k', '--keepParent', portable, archive], check=True)
         elif system in ('windows', 'linux'):
             executable = config['mainBinaryName'] + ('.exe' if system == 'windows' else '')
-            files = [(target / executable, executable), (ROOT / 'LICENSE', 'licenses/MDEditor-LICENSE.txt')]
+            files = [
+                (target / executable, executable),
+                (marker, marker.name),
+                (ROOT / 'LICENSE', 'licenses/MDEditor-LICENSE.txt'),
+            ]
             files.extend((path, f'licenses/{path.name}') for path in sorted(notices.parent.glob('*.txt')))
             if system == 'windows':
                 archive = Path(staging) / f'{name}.zip'
