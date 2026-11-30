@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1
+
+- Build a portable archive and installer for Linux x86-64, Windows x86-64, macOS Apple Silicon, and macOS Intel. Publish all eight packages when a version tag passes CI.
+- Update the Vitest development dependency to address published advisories.
+
 ## v0.2.0
 
 - Open Markdown folders in a file sidebar and keep multiple documents in tabs with separate undo history, cursor positions, and viewing modes.
@@ -8,6 +13,7 @@
 - Use the Edit menu for formatting, undo and redo, and find and replace.
 - Change the interface language and select built-in or custom themes in Settings. Import Obsidian color and typography variables from its standard theme folders.
 - Initialize a shared `.mdeditor` configuration directory. Portable archives initialize it beside the app at first launch.
+- Replace the desktop application icon.
 
 ## v0.1.1
 
@@ -15,3 +21,7 @@
 - Limit local image loading to 64 requests and 32 MiB of image file data per preview.
 - Update MD4C to 0.6.0 and apply the KaTeX dependency security update.
 - Build portable archives for Linux, macOS, and Windows. CI checks a 20,000,000-byte size limit for each archive.
+
+## v0.1.0
+
+- Add the C17 Markdown and file I/O library, the `mdeditor cat` and `mdeditor render` commands, and a cross-platform Tauri desktop editor with Markdown, math, and diagram previews.

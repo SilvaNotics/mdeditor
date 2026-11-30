@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Archive the native desktop build and enforce the release size limit."""
 
+import argparse
 import json
 import os
 import platform
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -15,9 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'apps' / 'desktop' / 'src-tauri'
 MAX_BYTES = 20_000_000
 PORTABLE_MARKER = ".mdeditor-portable"
+INSTALLERS = {
+    'darwin': ('dmg', '*.dmg'),
+    'linux': ('deb', '*.deb'),
+    'windows': ('nsis', '*-setup.exe'),
+}
 
 
-def package():
+def package(include_installer: bool):
     config = json.loads((APP / 'tauri.conf.json').read_text(encoding='utf-8'))
     system = platform.system().lower()
     architecture = platform.machine().lower()
@@ -30,6 +37,14 @@ def package():
     notices = ROOT / 'third_party' / 'DEPENDENCIES.txt'
     if not notices.is_file():
         raise SystemExit('Dependency notices are missing. Build with the Tauri CLI first.')
+
+    installer = None
+    if include_installer:
+        bundle_type, pattern = INSTALLERS[system]
+        matches = list((target / 'bundle' / bundle_type).glob(pattern))
+        if len(matches) != 1:
+            raise SystemExit(f'Expected one {bundle_type} installer, found {len(matches)}. Build into a clean target directory.')
+        installer, = matches
 
     with TemporaryDirectory(dir=output) as staging:
         marker = Path(staging) / PORTABLE_MARKER
@@ -70,7 +85,13 @@ def package():
             raise SystemExit(f'{archive.name} is {size:,} bytes. The limit is {MAX_BYTES:,} bytes.')
         archive.replace(output / archive.name)
         print(f'{output / archive.name}: {size:,} bytes')
+        if installer:
+            destination = output / f'{name}-installer{installer.suffix}'
+            shutil.copyfile(installer, destination)
+            print(f'{destination}: {destination.stat().st_size:,} bytes')
 
 
 if __name__ == '__main__':
-    package()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--installer', action='store_true', help='also collect the native installer')
+    package(parser.parse_args().installer)

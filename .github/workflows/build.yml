@@ -1,27 +1,53 @@
-name: Build and test
+name: Build and release
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   native:
+    name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-2022]
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-24.04
+            bundles: deb
+          - platform: darwin-arm64
+            os: macos-15
+            bundles: app,dmg
+          - platform: darwin-x86_64
+            os: macos-15-intel
+            bundles: app,dmg
+          - platform: windows-x86_64
+            os: windows-2022
+            bundles: nsis
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: Verify release version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(python -c 'import json; print(json.load(open("apps/desktop/src-tauri/tauri.conf.json"))["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
       - name: Set up Rust
         run: rustup update stable && rustup default stable
       - name: Install Linux desktop dependencies
@@ -43,19 +69,39 @@ jobs:
       - name: Test native bridge
         working-directory: apps/desktop/src-tauri
         run: cargo test --release --features custom-protocol --locked
-      - name: Build portable desktop executable
-        if: runner.os != 'macOS'
+      - name: Build desktop and installer
+        if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
         working-directory: apps/desktop
-        run: npm run tauri build -- --no-bundle --ci -- --locked
-      - name: Build macOS app bundle
-        if: runner.os == 'macOS'
-        working-directory: apps/desktop
-        run: npm run tauri build -- --bundles app --ci -- --locked
-      - name: Archive and check the 20 MB limit
-        run: python scripts/package.py
-      - uses: actions/upload-artifact@v4
+        run: npm run tauri build -- --bundles ${{ matrix.bundles }} --ci -- --locked
+      - name: Collect installer and portable archive
+        if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+        run: python scripts/package.py --installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
         with:
-          name: mdeditor-${{ matrix.os }}
+          name: mdeditor-${{ matrix.platform }}
           path: build/packages/*
           if-no-files-found: error
           compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mdeditor-*
+          path: packages
+          merge-multiple: true
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(packages/mdeditor-"$GITHUB_REF_NAME"-*)
+          test "${#files[@]}" -eq 8
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag \
+            --title "MDEditor $GITHUB_REF_NAME" --generate-notes

@@ -1,6 +1,8 @@
 /.vscode/
 /build/
-/main
+/CMakeUserPresets.json
+.DS_Store
+__pycache__/
 /apps/desktop/node_modules/
 /apps/desktop/dist/
 /apps/desktop/src-tauri/target/

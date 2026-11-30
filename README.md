@@ -1,6 +1,25 @@
 # MDEditor
 
-MDEditor is a local Markdown editor for Linux, macOS, and Windows. The C17 core and command-line tool build with CMake. The Tauri 2 desktop app uses React, TypeScript, and CodeMirror 6. Its Rust layer connects native dialogs, the preview, and the C library.
+MDEditor is a local Markdown editor for Linux, macOS, and Windows.
+
+## Download and run
+
+Choose a package for your system from the [GitHub releases](https://github.com/SilvaNotics/mdeditor/releases).
+
+| System | Architecture | Installer | Portable |
+| --- | --- | --- | --- |
+| Linux | x86-64 | Debian package (`.deb`) | `.tar.xz` |
+| macOS | Apple Silicon (`arm64`) | `.dmg` | `.zip` |
+| macOS | Intel (`x86_64`) | `.dmg` | `.zip` |
+| Windows | x86-64 | NSIS setup (`.exe`) | `.zip` |
+
+- On Ubuntu 24.04 and compatible Debian-based distributions, install the `.deb` with `sudo apt install ./<package>.deb`. The portable executable needs GTK 3 and WebKitGTK 4.1.
+- On macOS, open the `.dmg` and drag `MDEditor.app` to Applications. GitHub builds use no Developer ID or Apple notarization, so Gatekeeper can require manual approval in **System Settings → Privacy & Security**.
+- On Windows, run the setup `.exe` and follow the prompts. MDEditor requires Microsoft Edge WebView2. The installer can download it when needed. GitHub builds have no Authenticode signature, so Windows may show a SmartScreen warning.
+
+For a portable build, extract the whole archive into a writable folder, including the hidden `.mdeditor-portable` file. Launch `mdeditor-desktop` on Linux, `MDEditor.app` on macOS, or `mdeditor-desktop.exe` on Windows. Leave the marker beside the app to keep its settings in that folder.
+
+## Use the editor
 
 Open a folder in the left sidebar and switch between notes in tabs. Each tab retains its undo history, cursor position, and viewing mode. Use the outline to navigate headings, including nested and Setext headings.
 
@@ -8,6 +27,15 @@ Open a folder in the left sidebar and switch between notes in tabs. Each tab ret
 - **Source** shows all Markdown syntax. The **Edit** menu includes formatting, undo and redo, and find and replace.
 - **Reading** renders a read-only document with tables, task lists, KaTeX equations, and Mermaid diagrams. Preview works offline with [the example document](examples/preview.md).
 - **Autosave** writes named files after 750 ms without edits and flushes pending changes before closing. If the file has changed on disk, use **Save As** to keep your edits separately. Give untitled drafts a file path using **File → Save**.
+
+## Architecture
+
+| Layer | Language | Responsibility |
+| --- | --- | --- |
+| `src/` and `include/mdeditor.h` | C17 | UTF-8 validation, bounded document I/O, atomic file replacement, and Markdown-to-HTML rendering with MD4C |
+| `apps/cli/` | C17 | Native command-line client for the same library |
+| `apps/desktop/src-tauri/` | Rust | Tauri shell, dialogs, document and workspace state, local image access, and a bridge to the statically linked C library |
+| `apps/desktop/src/` | TypeScript | React interface, CodeMirror editing and live preview, and display of the C-rendered Reading preview with math and diagrams |
 
 ## Build the command-line tool
 
@@ -29,7 +57,7 @@ mdeditor render notes.md > notes.html
 
 The core accepts UTF-8 documents up to 16 MiB and limits rendered HTML to 64 MiB. It reads regular files only. `cat` writes the original UTF-8 bytes, including any BOM and line endings. `render` writes an HTML document to standard output. Equations and Mermaid diagram definitions remain source text in CLI output. The HTML export blocks embedded resources. On Windows, use `cmd.exe` or PowerShell 7.4 or later for byte-preserving redirection.
 
-## Run or package the desktop app
+## Build and run the desktop app
 
 Install Node.js 22.12 or later in the 22.x series, or Node.js 24 or later, plus stable Rust, CMake 3.24 or later, and the [Tauri operating-system prerequisites](https://v2.tauri.app/start/prerequisites/). On Debian-based Linux distributions, install the WebKitGTK 4.1 and GTK 3 development libraries using the Tauri instructions. For an offline build with a local MD4C source tree, set `MDEDITOR_MD4C_SOURCE_DIR` to its absolute path before invoking Tauri.
 
@@ -40,11 +68,23 @@ npm test
 npm run tauri dev
 ```
 
-Build the portable release on the target platform with Python 3 available. From `apps/desktop`, run `npm run tauri build -- --no-bundle --ci -- --locked` on Linux and Windows, or `npm run tauri build -- --bundles app --ci -- --locked` on macOS. Then run `python scripts/package.py` from the repository root (`python3` where appropriate). The script writes a `.tar.xz` on Linux and a `.zip` on Windows and macOS to `build/packages/`, with a maximum of 20,000,000 bytes per archive. CI builds and checks Linux x64, Windows x64, and both Apple Silicon and Intel macOS archives.
+For native bridge tests, run `npm run build` and `cargo test --release --features custom-protocol --locked --manifest-path src-tauri/Cargo.toml` from `apps/desktop`.
 
-Extract the entire archive, including the hidden `.mdeditor-portable` marker, and launch `mdeditor-desktop` on Linux, `mdeditor-desktop.exe` on Windows, or `MDEditor.app` on macOS. Linux requires GTK 3 and WebKitGTK 4.1 at runtime. Windows requires Microsoft Edge WebView2. CI builds are unsigned.
+## Package the desktop app
 
-For native bridge tests, run `npm run build` and then `cargo test --locked --manifest-path src-tauri/Cargo.toml` from `apps/desktop`.
+Run the command for your host from `apps/desktop`. Build each macOS architecture on the corresponding Mac or GitHub runner.
+
+| Host | Command |
+| --- | --- |
+| Linux | `npm run tauri build -- --bundles deb --ci -- --locked` |
+| macOS | `npm run tauri build -- --bundles app,dmg --ci -- --locked` |
+| Windows | `npm run tauri build -- --bundles nsis --ci -- --locked` |
+
+From the repository root, run `python scripts/package.py --installer` with Python 3 to collect the installer and create a portable archive in `build/packages/`. Use `python3` if that is the Python 3 command on your system. Portable archives are limited to 20,000,000 bytes.
+
+GitHub Actions runs tests on pull requests and pushes to `main`. Pushes to `main` and manual runs on `main` also upload both packages for each architecture to the workflow run. A `vMAJOR.MINOR.PATCH` tag matching the app version publishes all eight assets to GitHub Releases after all four builds pass.
+
+## Markdown and file handling
 
 Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each Reading preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
 
