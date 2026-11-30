@@ -5,15 +5,20 @@ import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
-import { editorState } from './editor';
+import { editorState, presentation, sourcePresentation } from './editor';
 import { buildPreview } from './preview';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
 import { FileTree, type FileInfo, type Folder, type OpenedFile } from './workspace';
+import { collectHeadings, type Heading } from './markdown-structure';
+import { livePreview } from './live-preview';
 import './style.css';
 
 type Choice = 'save' | 'discard' | 'cancel';
 type Action = 'new' | 'open' | 'folder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
+
+type Mode = 'live' | 'source' | 'reading';
+const modes = { live: 'Live preview', source: 'Source', reading: 'Reading' } as const;
 
 let nextTab = 0;
 class Tab {
@@ -23,6 +28,8 @@ class Tab {
   saved: Text;
   file: FileInfo | null;
   scrollTop = 0;
+  readingScrollTop = 0;
+  mode: Mode = 'live';
 
   constructor(opened?: OpenedFile) {
     const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
@@ -34,6 +41,10 @@ class Tab {
 
   get name() { return this.file?.name ?? 'Untitled.md'; }
   get dirty() { return !this.state.doc.eq(this.saved); }
+}
+
+function imageLoader(id: number | undefined) {
+  return id === undefined ? null : (relativePath: string) => invoke<ArrayBuffer>('read_preview_image', { id, relativePath });
 }
 
 function App() {
@@ -54,13 +65,16 @@ function App() {
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
   const [promptName, setPromptName] = useState('');
+  const [showOutline, setShowOutline] = useState(true);
+  const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
+  const reading = active.mode === 'reading';
   const position = active.state.selection.main.head;
   const document = active.state.doc;
   const line = document.lineAt(position);
   const fileId = active.file?.id;
 
   useLayoutEffect(() => {
-    if (!editorHost.current) return;
+    if (reading || !editorHost.current) return;
     const view = new EditorView({ parent: editorHost.current, state: active.state, dispatchTransactions: (transactions, instance) => {
       instance.update(transactions);
       active.state = instance.state;
@@ -74,14 +88,34 @@ function App() {
       editor.current = null;
       view.destroy();
     };
-  }, [active]);
+  }, [active, reading]);
+
+  useLayoutEffect(() => {
+    if (reading) return;
+    const extension = active.mode === 'source' ? sourcePresentation : [
+      EditorView.contentAttributes.of({ 'aria-label': 'Live Markdown editor' }),
+      livePreview(async (text, signal) => {
+        const html = await invoke<string>('render_markdown', { text });
+        signal.throwIfAborted();
+        return buildPreview(html, imageLoader(fileId), signal, renderDiagrams);
+      }),
+    ];
+    editor.current?.dispatch({ effects: presentation.reconfigure(extension) });
+  }, [active, active.mode, fileId, reading, renderDiagrams]);
+
+  useEffect(() => {
+    if (!showOutline) return;
+    const timer = window.setTimeout(() => setOutline({ tab: active, headings: collectHeadings(document) }), 120);
+    return () => window.clearTimeout(timer);
+  }, [active, document, showOutline]);
 
   useLayoutEffect(() => {
     previewHost.current?.replaceChildren();
     setPreviewError('');
-  }, [active, fileId]);
+  }, [active, fileId, reading]);
 
   useEffect(() => {
+    if (!reading) return;
     const controller = new AbortController();
     const { signal } = controller;
     if (!document.length) {
@@ -93,12 +127,11 @@ function App() {
       try {
         const html = await invoke<string>('render_markdown', { text: document.toString() });
         if (signal.aborted) return;
-        const load = fileId === undefined ? null : (relativePath: string) =>
-          invoke<ArrayBuffer>('read_preview_image', { id: fileId, relativePath });
-        const fragment = await buildPreview(html, load, signal, renderDiagrams);
+        const fragment = await buildPreview(html, imageLoader(fileId), signal, renderDiagrams);
         if (!signal.aborted) {
           setPreviewError('');
           previewHost.current?.replaceChildren(fragment);
+          if (previewHost.current?.parentElement) previewHost.current.parentElement.scrollTop = active.readingScrollTop;
         }
       } catch (error) {
         if (!signal.aborted) setPreviewError(String(error));
@@ -108,7 +141,19 @@ function App() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [document, fileId, active, previewQueue, renderDiagrams]);
+  }, [document, fileId, active, reading, previewQueue, renderDiagrams]);
+
+  function jump(heading: Heading, index: number) {
+    if (reading) {
+      previewHost.current?.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const view = editor.current;
+    if (!view) return;
+    const target = Math.min(heading.from, view.state.doc.length);
+    view.dispatch({ selection: { anchor: target }, effects: EditorView.scrollIntoView(target, { y: 'start' }) });
+    view.focus();
+  }
 
   function askToSave(tab: Tab): Promise<Choice> {
     setPromptName(tab.name);
@@ -244,20 +289,36 @@ function App() {
     </nav>
     {fileError && <div className="banner" role="alert"><span>{fileError}</span>
       <button onClick={() => setFileError('')} aria-label="Dismiss error">×</button></div>}
-    <main className="workspace">
+    <main className="workspace" data-outline={showOutline}>
       <FileTree {...{ folder, refresh }} disabled={working} onError={setFileError} onPick={() => void perform('folder')}
         onRefresh={() => void perform('refresh')} onOpen={(parts) => void perform(parts)} />
-      <section className="pane source" aria-label="Markdown editor">
-        <div className="pane-label">Markdown</div>
-        <div className="editor-host" ref={editorHost} />
-      </section>
-      <section className="pane preview" aria-label="Preview">
-        <div className="pane-label">Preview</div>
-        <div className="preview-scroll">
+      <section className="pane document-pane" aria-label="Document">
+        <div className="pane-label document-tools">
+          <div className="modes" role="group" aria-label="Document mode">
+            {(Object.keys(modes) as Mode[]).map((mode) => <button key={mode} disabled={working}
+              aria-pressed={active.mode === mode} onClick={() => { active.mode = mode; redraw(); }}>{modes[mode]}</button>)}
+          </div>
+          <button type="button" aria-pressed={showOutline} onClick={() => setShowOutline(!showOutline)}>Outline</button>
+        </div>
+        <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} />
+        <div className="preview-scroll" hidden={!reading} onScroll={(event) => {
+          if (event.currentTarget.querySelector('.rendered')?.hasChildNodes()) active.readingScrollTop = event.currentTarget.scrollTop;
+        }}>
           {previewError && <p className="preview-error" role="alert">{previewError}</p>}
-          <article className="rendered" ref={previewHost} />
+          <article className="rendered" aria-label="Read-only Markdown" ref={previewHost} />
         </div>
       </section>
+      {showOutline && <aside className="outline" aria-label="Document outline">
+        <header className="sidebar-header"><strong>Outline</strong></header>
+        {outline?.tab === active && <div className="tree-scroll">{outline.headings.length ? <ul className="tree-list">
+          {outline.headings.map((heading, index) => <li key={heading.from}>
+            <button className="tree-item outline-item" disabled={working}
+              style={{ paddingInlineStart: `${0.45 + (heading.level - 1) * 0.55}rem` }}
+              aria-label={`Heading level ${heading.level}: ${heading.label || 'Untitled heading'}`}
+              title={heading.label} onClick={() => jump(heading, index)}>{heading.label || 'Untitled heading'}</button>
+          </li>)}
+        </ul> : <p className="tree-hint">No headings</p>}</div>}
+      </aside>}
     </main>
     <footer className="statusbar">
       <span>{active.dirty ? 'Modified' : active.file ? 'Saved' : 'New document'}</span>

@@ -1,15 +1,19 @@
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
 import { defaultHighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view';
+
+import { markdownSupport } from './markdown-structure';
+
+export const presentation = new Compartment();
 
 export function editorState(text: string) {
   return EditorState.create({ doc: text, extensions: [
-    lineNumbers(), drawSelection(), highlightActiveLine(), history(),
-    markdown(), syntaxHighlighting(defaultHighlightStyle),
+    drawSelection(), history(), markdownSupport, presentation.of(sourcePresentation),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     EditorView.lineWrapping,
-    EditorView.contentAttributes.of({ 'aria-label': 'Markdown source' }),
   ] });
 }
+
+export const sourcePresentation = [lineNumbers(), highlightActiveLine(), syntaxHighlighting(defaultHighlightStyle),
+  EditorView.contentAttributes.of({ 'aria-label': 'Markdown source' })];

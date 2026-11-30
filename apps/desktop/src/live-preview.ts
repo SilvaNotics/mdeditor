@@ -1,0 +1,163 @@
+import { syntaxTree } from '@codemirror/language';
+import { EditorSelection, StateField, type EditorState, type Range } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import { headingLevel } from './markdown-structure';
+
+export type RenderMarkup = (text: string, signal: AbortSignal) => Promise<DocumentFragment>;
+
+class MarkerWidget extends WidgetType {
+  constructor(readonly marker: string) { super(); }
+  eq(widget: MarkerWidget) { return this.marker === widget.marker; }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = 'live-marker';
+    span.textContent = this.marker;
+    return span;
+  }
+}
+
+class RichWidget extends WidgetType {
+  private readonly controllers = new WeakMap<HTMLElement, AbortController>();
+
+  constructor(readonly source: string, readonly block: boolean, readonly render: RenderMarkup) { super(); }
+  eq(widget: RichWidget) {
+    return widget.source === this.source && widget.block === this.block && widget.render === this.render;
+  }
+
+  toDOM(view: EditorView) {
+    const container: HTMLElement = document.createElement(this.block ? 'div' : 'span');
+    container.className = `rendered live-widget${this.block ? ' live-widget-block' : ''}`;
+    container.textContent = this.source;
+    container.title = 'Click to edit Markdown';
+    container.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const position = view.posAtDOM(container);
+      view.dispatch({ selection: EditorSelection.cursor(position), scrollIntoView: true });
+      view.focus();
+    });
+    const controller = new AbortController();
+    this.controllers.set(container, controller);
+    const { signal } = controller;
+    void this.render(this.source, signal).then((content) => {
+      if (signal.aborted) return;
+      const child = content.firstElementChild;
+      if (!this.block && content.childElementCount === 1 && child?.tagName === 'P') {
+        container.replaceChildren(...Array.from(child.childNodes));
+      } else if (content.childNodes.length) {
+        container.replaceChildren(content);
+      }
+      view.requestMeasure();
+    }).catch(() => { /* Keep the editable source representation if rendering fails. */ });
+    container.addEventListener('load', () => view.requestMeasure(), true);
+    return container;
+  }
+
+  destroy(container: HTMLElement) { this.controllers.get(container)?.abort(); }
+}
+
+const inlineStyles: Record<string, string> = {
+  Emphasis: 'em', StrongEmphasis: 'strong', Strikethrough: 'del', InlineCode: 'code',
+  Link: 'link', Autolink: 'link', URL: 'link',
+};
+const inlineMarks = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'QuoteMark', 'EscapeMark']);
+const blockWidgets = new Set(['Table', 'FencedCode', 'CodeBlock', 'HorizontalRule']);
+
+export function liveDecorations(state: EditorState, render: RenderMarkup): DecorationSet {
+  const decorations: Range<Decoration>[] = [];
+  const editingLines = state.selection.ranges.map(({ from, to }) => ({
+    from: state.doc.lineAt(from).from, to: state.doc.lineAt(to).to,
+  }));
+  const editing = (from: number, to: number) => editingLines.some((line) => from <= line.to && to >= line.from);
+  const hide = (from: number, to: number) => {
+    if (from < to) decorations.push(Decoration.replace({}).range(from, to));
+  };
+  const mark = (from: number, to: number, name: string) => {
+    if (from < to) decorations.push(Decoration.mark({ class: `live-${name}` }).range(from, to));
+  };
+  const line = (from: number, name: string) => {
+    decorations.push(Decoration.line({ class: `live-${name}` }).range(state.doc.lineAt(from).from));
+  };
+  const marker = (from: number, to: number, value: string) => {
+    decorations.push(Decoration.replace({ widget: new MarkerWidget(value) }).range(from, to));
+  };
+  const rich = (from: number, to: number, block: boolean) => {
+    decorations.push(Decoration.replace({ widget: new RichWidget(state.sliceDoc(from, to), block, render), block }).range(from, to));
+  };
+
+  syntaxTree(state).iterate({ enter({ name, node, from, to }) {
+    const active = editing(from, to);
+    const first = state.doc.lineAt(from);
+    const last = state.doc.lineAt(to);
+    const fullLines = (first.from === from || !state.sliceDoc(first.from, from).trim()) && last.to === to;
+    if (blockWidgets.has(name)) {
+      if (!active && fullLines && node.parent?.type.isTop) rich(first.from, to, true);
+      return false;
+    }
+    if (name === 'Image' || name === 'MathSpan') {
+      if (!active) {
+        if (fullLines && node.parent?.parent?.type.isTop) rich(first.from, to, true);
+        else if (first.number === last.number) rich(from, to, false);
+      }
+      return false;
+    }
+    const heading = headingLevel(name);
+    if (heading) {
+      const underline = name.startsWith('Setext');
+      for (let n = first.number; n <= last.number - Number(underline); n++) {
+        line(state.doc.line(n).from, `heading-${heading}`);
+      }
+      if (!active && underline) {
+        if (fullLines && node.parent?.type.isTop) {
+          // Preserve the styled text above while collapsing its otherwise empty syntax line.
+          decorations.push(Decoration.replace({ block: true }).range(last.from, last.to));
+        } else {
+          line(last.from, 'syntax');
+        }
+      }
+    }
+    if (name === 'HeaderMark' && !editing(node.parent!.from, node.parent!.to)) {
+      const prefix = from === node.parent!.from;
+      const whitespace = prefix ? /^[ \t]+/.exec(state.sliceDoc(to, first.to))?.[0].length ?? 0 : 0;
+      if (prefix || !node.parent!.name.startsWith('Setext')) hide(from, to + whitespace);
+      return false;
+    }
+    if (name === 'Link' || name === 'Autolink') {
+      mark(from, to, 'link');
+      if (!active) {
+        const delimiters = node.getChildren('LinkMark');
+        const [opening, closing] = delimiters;
+        if (opening) hide(from, opening.to);
+        if (name === 'Link' && closing) hide(closing.from, to);
+        else if (name === 'Autolink' && closing) hide(closing.from, to);
+        if (name === 'Autolink') return false;
+      }
+    } else if (inlineStyles[name]) {
+      mark(from, to, inlineStyles[name]);
+    }
+    if (name === 'LinkMark' || name === 'LinkLabel' || name === 'LinkTitle' || name === 'URL') {
+      // The surrounding link owns its delimiters. No additional replacements here.
+      return false;
+    }
+    if (name === 'QuoteMark') line(from, 'quote');
+    if (!active && inlineMarks.has(name) && first.number === last.number) hide(from, to);
+    if (!active && name === 'ListMark' && /^[*+-]$/.test(state.sliceDoc(from, to))) marker(from, to, '•');
+    if (!active && name === 'TaskMarker') marker(from, to, /x/i.test(state.sliceDoc(from, to)) ? '☑' : '☐');
+  } });
+  return Decoration.set(decorations, true);
+}
+
+export function livePreview(render: RenderMarkup) {
+  return StateField.define({
+    create: (state) => liveDecorations(state, render),
+    update(previous, transaction): DecorationSet {
+      const before = transaction.startState;
+      const after = transaction.state;
+      if (transaction.docChanged || transaction.selection || syntaxTree(before) !== syntaxTree(after)) {
+        return liveDecorations(after, render);
+      }
+      return previous;
+    },
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
