@@ -1,8 +1,13 @@
 # MDEditor
 
-MDEditor is a single-document Markdown editor for Linux, macOS, and Windows. The C17 core and command-line tool build with CMake. The Tauri 2 desktop app uses React, TypeScript, and CodeMirror 6. Its Rust layer connects native dialogs, the preview, and the C library.
+MDEditor is a local Markdown editor for Linux, macOS, and Windows. The C17 core and command-line tool build with CMake. The Tauri 2 desktop app uses React, TypeScript, and CodeMirror 6. Its Rust layer connects native dialogs, the preview, and the C library.
 
-The desktop app supports new, open, save, and save as, with undo, redo, and confirmation before leaving an unsaved document. The split preview shows CommonMark-style Markdown, tables, task lists, strikethrough, KaTeX equations, and Mermaid diagrams rendered by Obsidian's Pele. Preview works offline. Try [the example document](examples/preview.md).
+Open a folder in the left sidebar and switch between notes in tabs. Each tab retains its undo history, cursor position, and viewing mode. Use the outline to navigate headings, including nested and Setext headings.
+
+- **Live preview** formats Markdown in place. Move the cursor into formatted content or click a rendered block to edit its Markdown.
+- **Source** shows all Markdown syntax. The **Edit** menu includes formatting, undo and redo, and find and replace.
+- **Reading** renders a read-only document with tables, task lists, KaTeX equations, and Mermaid diagrams. Preview works offline with [the example document](examples/preview.md).
+- **Autosave** writes named files after 750 ms without edits and flushes pending changes before closing. If the file has changed on disk, use **Save As** to keep your edits separately. Give untitled drafts a file path using **File → Save**.
 
 ## Build the command-line tool
 
@@ -37,17 +42,36 @@ npm run tauri dev
 
 Build the portable release on the target platform with Python 3 available. From `apps/desktop`, run `npm run tauri build -- --no-bundle --ci -- --locked` on Linux and Windows, or `npm run tauri build -- --bundles app --ci -- --locked` on macOS. Then run `python scripts/package.py` from the repository root (`python3` where appropriate). The script writes a `.tar.xz` on Linux and a `.zip` on Windows and macOS to `build/packages/`, with a maximum of 20,000,000 bytes per archive. CI builds and checks Linux x64, Windows x64, and both Apple Silicon and Intel macOS archives.
 
-Extract the archive and launch `mdeditor-desktop` on Linux, `mdeditor-desktop.exe` on Windows, or `MDEditor.app` on macOS. Linux requires GTK 3 and WebKitGTK 4.1 at runtime. Windows requires Microsoft Edge WebView2. CI builds are unsigned.
+Extract the entire archive, including the hidden `.mdeditor-portable` marker, and launch `mdeditor-desktop` on Linux, `mdeditor-desktop.exe` on Windows, or `MDEditor.app` on macOS. Linux requires GTK 3 and WebKitGTK 4.1 at runtime. Windows requires Microsoft Edge WebView2. CI builds are unsigned.
 
 For native bridge tests, run `npm run build` and then `cargo test --locked --manifest-path src-tauri/Cargo.toml` from `apps/desktop`.
 
-Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
+Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each Reading preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
 
-The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Ctrl or Cmd plus S, Shift+S, O, and N map to Save, Save As, Open, and New.
+The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Use Ctrl/⌘+S to save, Ctrl/⌘+Shift+S to save as, Ctrl/⌘+O to open a file, Ctrl/⌘+Shift+O to open a folder, Ctrl/⌘+N to create a tab, and Ctrl/⌘+W to close it.
+
+## Settings and themes
+
+Open **Settings** from the file sidebar, the **File** menu, or Ctrl/⌘+Comma. Set the interface to English, Simplified Chinese, Japanese, French, German, or Russian. Themes include Daylight, Paper, Midnight, Evergreen, and an option to follow the system.
+
+Settings are shared across folders. The app initializes `~/.mdeditor/settings.json` and `~/.mdeditor/themes/` on first launch. With the `.mdeditor-portable` marker present, it creates `.mdeditor/` beside the executable or macOS app bundle. The portable folder must be writable.
+
+Put a theme in the `themes/` directory shown in Settings and select **Reload themes**. Use either of these formats.
+
+- A JSON file such as `my-theme.json` with a display `name`, an `appearance` of `light` or `dark`, and a `colors` object. Each color is optional and uses `#rrggbb`. Available keys are `background`, `surface`, `panel`, `hover`, `text`, `muted`, `border`, `accent`, `onAccent`, `code`, `selection`, `error`, `errorBackground`, and `warning`.
+- An Obsidian theme folder containing its `manifest.json` and `theme.css`. MDEditor reads common variables such as `--background-primary`, `--text-normal`, `--interactive-accent`, `--font-text-theme`, and `--h1-size`. It applies `.theme-light` and `.theme-dark` values according to the system appearance. Theme-specific selectors, plug-in styles, and external CSS or font assets fall outside the import format.
+
+```json
+{
+  "name": "Ink",
+  "appearance": "dark",
+  "colors": { "accent": "#9BB6FF", "surface": "#172133", "text": "#E8EDF6" }
+}
+```
 
 ## Performance
 
-CodeMirror retains the document tree between edits. The preview serializes the document after a 200 ms debounce, with at most one active request and one pending request. The C parser runs on a background thread. KaTeX loads when a document contains math. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview.
+CodeMirror retains the document tree between edits. Reading mode serializes the document after a 200 ms debounce, with at most one active request and one pending request. Live preview decorates the Markdown syntax tree and renders rich blocks when visible. The C parser runs on a background thread. KaTeX loads when a document contains math. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview.
 
 Build the optional C benchmark in the same release directory configured above. It times UTF-8 validation, Markdown parsing, and HTML generation for a synthetic mixed Markdown document of about 1 MiB. It reports CPU time per render and throughput.
 
