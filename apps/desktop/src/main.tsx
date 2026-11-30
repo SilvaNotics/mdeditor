@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, Ellipsis, FilePlus2, FileText, FolderOpen, ListTree, NotebookPen, PanelLeft, PenLine, Plus, Save, X } from 'lucide-react';
 import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
@@ -9,18 +10,19 @@ import { editorState, presentation, sourcePresentation } from './editor';
 import { buildPreview } from './preview';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
-import { FileTree, type FileInfo, type Folder, type OpenedFile } from './workspace';
+import { FileTree, workspaceParts, type FileInfo, type Folder, type OpenedFile } from './workspace';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { livePreview } from './live-preview';
 import { Autosave } from './autosave';
 import { ThemeMenu } from './theme-menu';
+import { Menu } from './menu';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
 type Action = 'new' | 'open' | 'folder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
 
 type Mode = 'live' | 'source' | 'reading';
-const modes = { live: 'Live preview', source: 'Source', reading: 'Reading' } as const;
+const modes = { live: ['Live preview', PenLine], source: ['Source', CodeXml], reading: ['Reading', BookOpen] } as const;
 
 let nextTab = 0;
 class Tab {
@@ -33,6 +35,7 @@ class Tab {
   scrollTop = 0;
   readingScrollTop = 0;
   mode: Mode = 'live';
+  welcome = false;
 
   constructor(notify: () => void, opened?: OpenedFile) {
     const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
@@ -71,7 +74,11 @@ function App() {
   const resolvePrompt = useRef<((choice: Choice) => void) | null>(null);
   const busy = useRef(false);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const [tabs, setTabs] = useState(() => [new Tab(redraw)]);
+  const [tabs, setTabs] = useState(() => {
+    const first = new Tab(redraw);
+    first.welcome = true;
+    return [first];
+  });
   const [active, setActive] = useState(tabs[0]!);
   const [folder, setFolder] = useState<Folder | null>(null);
   const [refresh, bumpRefresh] = useReducer((count: number) => count + 1, 0);
@@ -81,13 +88,20 @@ function App() {
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
   const [promptTab, setPromptTab] = useState<Tab | null>(null);
-  const [showOutline, setShowOutline] = useState(true);
+  const [showFiles, setShowFiles] = useState(() => !window.matchMedia('(max-width: 640px)').matches);
+  const [showOutline, setShowOutline] = useState(() => !window.matchMedia('(max-width: 900px)').matches);
   const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
   const reading = active.mode === 'reading';
   const position = active.state.selection.main.head;
   const document = active.state.doc;
   const line = document.lineAt(position);
   const fileId = active.file?.id;
+  const welcome = active.welcome && !reading;
+  const activeParts = active.file && folder ? workspaceParts(folder.path, active.file.path) : null;
+  const headings = outline?.tab === active ? outline.headings : [];
+  const currentHeading = headings.find((heading, index) => heading.from <= position && (headings[index + 1]?.from ?? Infinity) > position);
+  const saveStatus = active.autosave.writing ? 'Saving…' : active.autosave.error ? 'Save failed'
+    : active.dirty ? (active.file ? 'Autosave pending' : 'Unsaved draft') : active.file ? 'Saved' : 'New document';
 
   useLayoutEffect(() => {
     if (reading || !editorHost.current) return;
@@ -95,7 +109,10 @@ function App() {
       const before = instance.state;
       instance.update(transactions);
       active.state = instance.state;
-      if (before.doc !== instance.state.doc) active.autosave.changed();
+      if (before.doc !== instance.state.doc) {
+        active.welcome = false;
+        active.autosave.changed();
+      }
       if (before.doc !== instance.state.doc || !before.selection.eq(instance.state.selection)) redraw();
     } });
     editor.current = view;
@@ -221,7 +238,7 @@ function App() {
         if (opened) openTab(opened);
       } else if (action === 'folder') {
         const result = await invoke<Folder | null>('pick_workspace');
-        if (result) { setFolder(result); bumpRefresh(); }
+        if (result) { setFolder(result); setShowFiles(true); bumpRefresh(); }
       } else if (action === 'refresh' && folder) {
         setFolder({ ...folder, entries: await invoke<Folder['entries']>('list_workspace', { parts: [] }) });
         bumpRefresh();
@@ -230,7 +247,11 @@ function App() {
       } else if (action === 'closeTab' && await canLeave(tab)) {
         if (tab.file) await invoke('close_document', { id: tab.file.id });
         const next = tabs.filter((item) => item !== tab);
-        if (!next.length) next.push(new Tab(redraw));
+        if (!next.length) {
+          const first = new Tab(redraw);
+          first.welcome = true;
+          next.push(first);
+        }
         setTabs(next);
         if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
       } else if (action === 'quit') {
@@ -276,65 +297,110 @@ function App() {
     };
   }, []);
 
-  return <div className="app">
-    <header className="toolbar">
-      <div className="document-name"><span className="mark" aria-hidden="true">M<span>↓</span></span>
-        <strong title={active.file?.path}>{active.name}</strong></div>
-      <nav aria-label="File actions">
-        <button disabled={working} onClick={() => void perform('new')}>New</button>
-        <button disabled={working} onClick={() => void perform('open')}>Open…</button>
-        <button disabled={working} onClick={() => void perform('saveAs')}>Save As…</button>
-        <button className="primary" disabled={working} onClick={() => void perform('save')}>Save</button>
-        <ThemeMenu />
+  return <div className="app" data-files={showFiles} data-outline={showOutline}>
+    <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
+      onPick={() => void perform('folder')} onNew={() => void perform('new')}
+      onRefresh={() => void perform('refresh')} onOpen={(parts) => {
+        if (window.matchMedia('(max-width: 640px)').matches) setShowFiles(false);
+        void perform(parts);
+      }} footer={<ThemeMenu />} />
+    <header className="tab-strip">
+      <button className="icon-button file-toggle" type="button" title="File sidebar" aria-label="File sidebar"
+        aria-controls="file-sidebar" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
+        <PanelLeft size={17} aria-hidden="true" />
+      </button>
+      <nav className="tabs" aria-label="Open documents">
+        {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
+          <button className="tab-name" aria-current={tab === active ? 'true' : undefined}
+            title={tab.autosave.error || tab.file?.path || tab.name} disabled={working} onClick={() => setActive(tab)}>
+            <FileText size={14} aria-hidden="true" /><span>{tab.name}</span>
+            {tab.dirty && <span className="dirty" data-failed={Boolean(tab.autosave.error)} aria-label={tab.autosave.error ? 'Save failed' : 'Unsaved changes'} />}
+          </button>
+          <button className="icon-button tab-close" title={`Close ${tab.name}`} aria-label={`Close ${tab.name}`} disabled={working}
+            onClick={() => void perform('closeTab', tab)}><X size={13} aria-hidden="true" /></button>
+        </div>)}
       </nav>
+      <button className="icon-button tab-add" type="button" title="New tab" aria-label="New tab" disabled={working} onClick={() => void perform('new')}>
+        <Plus size={17} aria-hidden="true" />
+      </button>
+      <Menu className="file-menu" label={<><Ellipsis size={18} aria-hidden="true" /><span className="sr-only">File actions</span></>}>
+        {(close) => <div className="menu-panel file-actions" aria-label="File actions">
+          {([
+            ['new', FilePlus2, 'New note', 'N'], ['open', FileText, 'Open file…', 'O'], ['folder', FolderOpen, 'Open folder…', '⇧ O'],
+            ['save', Save, 'Save', 'S'], ['saveAs', Save, 'Save As…', '⇧ S'],
+          ] as const).map(([action, Icon, label, shortcut]) => <button type="button" key={action} disabled={working}
+            onClick={() => { close(); void perform(action); }}>
+            <Icon size={15} aria-hidden="true" />{label}
+            <kbd>{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} {shortcut}</kbd>
+          </button>)}
+        </div>}
+      </Menu>
     </header>
-    <nav className="tabs" aria-label="Open documents">
-      {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
-        <button aria-current={tab === active ? 'true' : undefined} title={tab.autosave.error || tab.file?.path || tab.name}
-          disabled={working} onClick={() => setActive(tab)}>{tab.name}
-          {tab.dirty && <span className="dirty" data-failed={Boolean(tab.autosave.error)} aria-label={tab.autosave.error ? 'Save failed' : 'Unsaved changes'} />}</button>
-        <button className="tab-close" aria-label={`Close ${tab.name}`} disabled={working}
-          onClick={() => void perform('closeTab', tab)}>×</button>
-      </div>)}
-    </nav>
-    {(fileError || active.autosave.error) && <div className="banner" role="alert"><span>{fileError || active.autosave.error}</span>
-      {fileError ? <button onClick={() => setFileError('')} aria-label="Dismiss error">×</button>
-        : <button disabled={working} onClick={() => void perform('save')}>Retry save</button>}</div>}
-    <main className="workspace" data-outline={showOutline}>
-      <FileTree {...{ folder, refresh }} disabled={working} onError={setFileError} onPick={() => void perform('folder')}
-        onRefresh={() => void perform('refresh')} onOpen={(parts) => void perform(parts)} />
-      <section className="pane document-pane" aria-label="Document">
-        <div className="pane-label document-tools">
-          <div className="modes" role="group" aria-label="Document mode">
-            {(Object.keys(modes) as Mode[]).map((mode) => <button key={mode} disabled={working}
-              aria-pressed={active.mode === mode} onClick={() => { active.mode = mode; redraw(); }}>{modes[mode]}</button>)}
+    <main className="workspace">
+      <section className="document-pane" aria-label="Document">
+        <header className="document-tools">
+          <div className="breadcrumbs" title={active.file?.path ?? active.name}>
+            {activeParts && <><span>{folder?.name}</span>{activeParts.slice(0, -1).map((part, index) => <span className="crumb" key={index}>
+              <ChevronRight size={12} aria-hidden="true" />{part}</span>)}<ChevronRight size={12} aria-hidden="true" /></>}
+            <strong>{active.name}</strong>
           </div>
-          <button type="button" aria-pressed={showOutline} onClick={() => setShowOutline(!showOutline)}>Outline</button>
-        </div>
-        <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} />
-        <div className="preview-scroll" hidden={!reading} onScroll={(event) => {
-          if (event.currentTarget.querySelector('.rendered')?.hasChildNodes()) active.readingScrollTop = event.currentTarget.scrollTop;
-        }}>
-          {previewError && <p className="preview-error" role="alert">{previewError}</p>}
-          <article className="rendered" aria-label="Read-only Markdown" ref={previewHost} />
+          <div className="document-actions">
+            <div className="modes" role="group" aria-label="Document mode">
+              {(Object.keys(modes) as Mode[]).map((mode) => {
+                const [label, Icon] = modes[mode];
+                return <button key={mode} title={label} aria-label={label} disabled={working}
+                  aria-pressed={active.mode === mode} onClick={() => { active.mode = mode; redraw(); }}>
+                  <Icon size={15} aria-hidden="true" /><span>{label}</span>
+                </button>;
+              })}
+            </div>
+            <button className="icon-button outline-toggle" type="button" title="Outline" aria-label="Outline" aria-expanded={showOutline}
+              onClick={() => setShowOutline(!showOutline)}><ListTree size={17} aria-hidden="true" /></button>
+          </div>
+        </header>
+        {(fileError || active.autosave.error) && <div className="banner" role="alert"><CircleAlert size={16} aria-hidden="true" />
+          <span>{fileError || active.autosave.error}</span>
+          {fileError ? <button className="icon-button" onClick={() => setFileError('')} aria-label="Dismiss error"><X size={15} aria-hidden="true" /></button>
+            : <button disabled={working} onClick={() => void perform('save')}>Retry save</button>}</div>}
+        <div className="document-body" data-welcome={welcome}>
+          <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} />
+          {welcome && <div className="welcome">
+            <div className="welcome-icon"><NotebookPen size={25} strokeWidth={1.6} aria-hidden="true" /></div>
+            <h1>Start a note</h1>
+            <div className="welcome-actions">
+              <button className="primary" disabled={working} onClick={() => { active.welcome = false; redraw(); editor.current?.focus(); }}>Start writing</button>
+              <button disabled={working} onClick={() => void perform('open')}>Open file</button>
+              <button disabled={working} onClick={() => void perform('folder')}>Open folder</button>
+            </div>
+          </div>}
+          <div className="preview-scroll" hidden={!reading} onScroll={(event) => {
+            if (previewHost.current?.hasChildNodes()) active.readingScrollTop = event.currentTarget.scrollTop;
+          }}>
+            {previewError && <p className="preview-error" role="alert">{previewError}</p>}
+            <article className="rendered reading" aria-label="Read-only Markdown" ref={previewHost} />
+          </div>
         </div>
       </section>
       {showOutline && <aside className="outline" aria-label="Document outline">
-        <header className="sidebar-header"><strong>Outline</strong></header>
-        {outline?.tab === active && <div className="tree-scroll">{outline.headings.length ? <ul className="tree-list">
-          {outline.headings.map((heading, index) => <li key={heading.from}>
-            <button className="tree-item outline-item" disabled={working}
-              style={{ paddingInlineStart: `${0.45 + (heading.level - 1) * 0.55}rem` }}
+        <header className="sidebar-header"><ListTree size={15} aria-hidden="true" /><h2>Outline</h2>
+          <button className="icon-button" type="button" title="Hide outline" aria-label="Hide outline"
+            onClick={() => setShowOutline(false)}><X size={14} aria-hidden="true" /></button>
+        </header>
+        <div className="tree-scroll">{headings.length ? <ul className="tree-list">
+          {headings.map((heading, index) => <li key={heading.from}>
+            <button className="tree-item outline-item" disabled={working} aria-current={!reading && currentHeading === heading ? 'location' : undefined}
+              style={{ paddingInlineStart: `${0.65 + (heading.level - 1) * 0.55}rem` }}
               aria-label={`Heading level ${heading.level}: ${heading.label || 'Untitled heading'}`}
               title={heading.label} onClick={() => jump(heading, index)}>{heading.label || 'Untitled heading'}</button>
           </li>)}
-        </ul> : <p className="tree-hint">No headings</p>}</div>}
+        </ul> : <p className="tree-hint">No headings</p>}</div>
       </aside>}
     </main>
     <footer className="statusbar">
-      <span>{active.autosave.writing ? 'Saving…' : active.autosave.error ? 'Save failed'
-        : active.dirty ? (active.file ? 'Autosave pending' : 'Unsaved draft') : active.file ? 'Saved' : 'New document'}</span>
-      <span>Ln {line.number}, Col {position - line.from + 1}<span className="status-divider" />UTF-8{active.format.bom ? ' BOM' : ''}
+      <span className="save-status" role="status" data-error={Boolean(active.autosave.error)}>
+        {active.autosave.error ? <CircleAlert size={13} aria-hidden="true" /> : active.file && !active.dirty && <Check size={13} aria-hidden="true" />}{saveStatus}
+      </span>
+      <span>{!reading && <>Ln {line.number}, Col {position - line.from + 1}<span className="status-divider" /></>}UTF-8{active.format.bom ? ' BOM' : ''}
         <span className="status-divider" />{active.format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
     </footer>
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Settings2 } from 'lucide-react';
+import { Menu } from './menu';
 import { invoke } from '@tauri-apps/api/core';
 import { builtInThemes, parseTheme, type Theme, type ThemeSettings } from './themes';
 
@@ -77,9 +79,8 @@ export function ThemeMenu() {
     } finally { setBusy(false); }
   }
 
-  return <details className="theme-menu">
-    <summary>Theme</summary>
-    <section className="theme-panel" aria-label="Theme settings">
+  return <Menu className="theme-menu" label={<><Settings2 size={16} aria-hidden="true" />Appearance</>}>
+    {() => <section className="menu-panel theme-panel" aria-label="Theme settings">
       <label htmlFor="theme">Appearance</label>
       <select id="theme" value={selected} disabled={busy} onChange={(event) => void select(event.target.value)}>
         <optgroup label="Built-in">{builtInThemes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
@@ -88,6 +89,6 @@ export function ThemeMenu() {
       {directory && <p>Custom theme directory <code>{directory}</code></p>}
       <button type="button" disabled={busy} onClick={() => void refresh()}>Reload themes</button>
       {errors.length > 0 && <ul className="theme-errors" role="alert">{errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
-    </section>
-  </details>;
+    </section>}
+  </Menu>;
 }

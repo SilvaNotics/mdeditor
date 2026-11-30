@@ -17,6 +17,7 @@ type OpenWorkspace = Mutex<Option<Workspace>>;
 #[derive(Serialize)]
 struct Folder {
     name: String,
+    path: String,
     entries: Vec<DirectoryEntry>,
 }
 
@@ -59,6 +60,7 @@ async fn pick_workspace(app: AppHandle) -> Result<Option<Folder>, String> {
         let workspace = Workspace::new(&path.into_path().map_err(|e| e.to_string())?)?;
         let folder = Folder {
             name: workspace.label(),
+            path: workspace.display_path(),
             entries: workspace.list(&[])?,
         };
         *app.state::<OpenWorkspace>()
@@ -145,11 +147,8 @@ async fn save_document(
             return Ok(None);
         };
         let path = path.into_path().map_err(|e| e.to_string())?;
-        files
-            .lock()
-            .map_err(|e| e.to_string())?
-            .save_as(id, &path, text)
-            .map(Some)
+        let mut documents = files.lock().map_err(|e| e.to_string())?;
+        documents.save_as(id, &path, text).map(Some)
     })
     .await
 }

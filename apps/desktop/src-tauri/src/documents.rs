@@ -54,6 +54,10 @@ impl Workspace {
             .into_owned()
     }
 
+    pub fn display_path(&self) -> String {
+        display_path(&self.0)
+    }
+
     pub fn resolve(&self, parts: &[String]) -> Result<PathBuf, String> {
         let mut path = self.0.clone();
         for part in parts {
