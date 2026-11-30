@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.7
 
 - Reject a save when the file was written after the disk check, and still save when only its timestamp moved.
 - Decline to display a preview whose rendered markup exceeds 16 MiB and report the limit instead.
