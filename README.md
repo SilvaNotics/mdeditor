@@ -86,11 +86,15 @@ GitHub Actions runs tests on pull requests and pushes to `main`. Pushes to `main
 
 ## Markdown and file handling
 
-Live preview and Reading display inline and block HTML for document markup such as `<kbd>`, `<sup>`, `<details>`, and tables. The C core recognizes HTML in the Markdown source. Before display, the desktop preview filters the resulting markup to a list of supported elements and attributes. Scripts, embedded pages, custom CSS, and remote images are blocked. HTML images use the same local image rules as Markdown images. CLI HTML export escapes raw HTML from the source.
+Live preview and Reading display inline and block HTML for document markup such as `<kbd>`, `<sup>`, `<details>`, and tables. The C core recognizes HTML in the Markdown source. Before display, the desktop preview filters the resulting markup to a list of supported elements and attributes. Scripts, embedded pages, and custom CSS are blocked. HTML images use the same image rules as Markdown images. CLI HTML export escapes raw HTML from the source.
 
-Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. Labeled code fences such as `c`, `cpp`, and `python` get syntax highlighting in Live preview and Reading. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each Reading preview requests at most 64 images and keeps up to 32 MiB of image file data. Rendered markup above 16 MiB is not displayed; the Reading pane reports the limit instead. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
+Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. Labeled code fences such as `c`, `cpp`, and `python` get syntax highlighting in Live preview and Reading. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Images that reference an absolute path, such as `C:\Pictures\plot.png` or `/home/me/plot.png`, or an `https://` URL are displayed as well; remote files are loaded by the preview and are never fetched by the rest of the app. Each Reading preview requests at most 64 local images and keeps up to 32 MiB of local image data. Rendered markup above 16 MiB is not displayed; the Reading pane reports the limit instead. Missing images show their alternative text. Save As changes the base directory for images.
+
+Links open in the system browser and only for `http`, `https`, and `mailto`. In Live preview, Ctrl/⌘-click a link so a plain click can still place the cursor inside it; Reading opens a link with a normal click.
 
 The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Use Ctrl/⌘+S to save, Ctrl/⌘+Shift+S to save as, Ctrl/⌘+O to open a file, Ctrl/⌘+Shift+O to open a folder, Ctrl/⌘+N to create a tab, and Ctrl/⌘+W to close it.
+
+The window frame follows the selected theme. The top bar spans the whole window: the sidebar toggle sits in the top-left corner, File and Edit follow it, the open tabs come next, and the minimize, maximize, and close buttons close the bar on the right; the window edges stay draggable, and the status bar spans the bottom. On Windows and Linux the app draws that bar itself. On macOS the system window buttons stay in place, File, Edit, and Window live in the menu bar at the top of the screen, and only the traffic lights stay native.
 
 ## Settings and themes
 
@@ -113,7 +117,7 @@ Put a theme in the `themes/` directory shown in Settings and select **Reload the
 
 ## Performance
 
-CodeMirror retains the document tree between edits. Reading mode renders on entry, with at most one active request and one pending request. Live preview decorates the Markdown syntax tree and renders rich blocks when visible. The C parser runs on a background thread. KaTeX loads when a document contains math and ships only WOFF2 fonts. Highlight.js loads on demand for labeled code fences. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview.
+CodeMirror retains the document tree between edits. Reading mode renders on entry, with at most one active request and one pending request. Live preview decorates the Markdown syntax tree and renders rich blocks when visible. The C parser runs on a background thread. KaTeX loads when a document contains math and ships only WOFF2 fonts. Highlight.js loads on demand for labeled code fences. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview. Diagrams carry the current theme colors, so they stay readable on every palette.
 
 Build the optional C benchmark in the same release directory configured above. It times UTF-8 validation, Markdown parsing, and HTML generation for a synthetic mixed Markdown document of about 1 MiB. It reports CPU time per render and throughput.
 

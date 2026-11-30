@@ -7,6 +7,10 @@
 - Flush the parent directory after a save on Linux and macOS so a completed save survives a power loss.
 - Skip imported Obsidian values that reference variables the editor does not define.
 - Check that every interface message is translated for all six languages.
+- Draw the window frame in the editor theme: a top bar spanning the window with the sidebar toggle in the top-left corner, File and Edit next to it, the tabs in the middle, and the window buttons on the right, plus a full-width status bar. On macOS the application menu is installed in the menu bar and the traffic lights stay native.
+- Show preview images that reference an absolute path or an `https://` URL.
+- Open http, https, and mailto links from the preview in the system browser.
+- Color Mermaid diagrams with the current theme so they stay readable on every palette.
 
 ## v0.2.5
 
