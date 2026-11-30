@@ -109,3 +109,4 @@ dialog h2 { margin: 0; font-size: 1.15rem; }
   .workspace[data-outline="true"] .file-tree { grid-row: 1 / -1; }
   .outline { grid-column: 2; border-top: 1px solid var(--line); border-inline-start: 0; }
 }
+.dirty[data-failed="true"] { background: #a03231; }

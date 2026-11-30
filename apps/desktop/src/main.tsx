@@ -12,9 +12,10 @@ import { createDiagramRenderer } from './diagrams';
 import { FileTree, type FileInfo, type Folder, type OpenedFile } from './workspace';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { livePreview } from './live-preview';
+import { Autosave } from './autosave';
 import './style.css';
 
-type Choice = 'save' | 'discard' | 'cancel';
+type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
 type Action = 'new' | 'open' | 'folder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
 
 type Mode = 'live' | 'source' | 'reading';
@@ -27,20 +28,34 @@ class Tab {
   state: EditorState;
   saved: Text;
   file: FileInfo | null;
+  readonly autosave: Autosave;
   scrollTop = 0;
   readingScrollTop = 0;
   mode: Mode = 'live';
 
-  constructor(opened?: OpenedFile) {
+  constructor(notify: () => void, opened?: OpenedFile) {
     const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
     this.state = editorState(document.text);
     this.saved = this.state.doc;
     this.format = document.format;
     this.file = opened?.file ?? null;
+    this.autosave = new Autosave(() => this.file !== null && this.dirty, () => this.write(false), notify);
   }
 
   get name() { return this.file?.name ?? 'Untitled.md'; }
   get dirty() { return !this.state.doc.eq(this.saved); }
+
+  async write(saveAs: boolean) {
+    const snapshot = this.state.doc;
+    if (this.file && !saveAs && !this.dirty) return true;
+    const result = await invoke<FileInfo | null>('save_document', {
+      id: this.file?.id ?? null, text: encodeDocument(snapshot.toString(), this.format), saveAs,
+    });
+    if (!result) return false;
+    this.file = result;
+    this.saved = snapshot;
+    return true;
+  }
 }
 
 function imageLoader(id: number | undefined) {
@@ -54,9 +69,9 @@ function App() {
   const prompt = useRef<HTMLDialogElement>(null);
   const resolvePrompt = useRef<((choice: Choice) => void) | null>(null);
   const busy = useRef(false);
-  const [tabs, setTabs] = useState(() => [new Tab()]);
-  const [active, setActive] = useState(tabs[0]!);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const [tabs, setTabs] = useState(() => [new Tab(redraw)]);
+  const [active, setActive] = useState(tabs[0]!);
   const [folder, setFolder] = useState<Folder | null>(null);
   const [refresh, bumpRefresh] = useReducer((count: number) => count + 1, 0);
   const [previewQueue] = useState(() => new PreviewQueue());
@@ -64,7 +79,7 @@ function App() {
   const [working, setWorking] = useState(false);
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
-  const [promptName, setPromptName] = useState('');
+  const [promptTab, setPromptTab] = useState<Tab | null>(null);
   const [showOutline, setShowOutline] = useState(true);
   const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
   const reading = active.mode === 'reading';
@@ -76,9 +91,11 @@ function App() {
   useLayoutEffect(() => {
     if (reading || !editorHost.current) return;
     const view = new EditorView({ parent: editorHost.current, state: active.state, dispatchTransactions: (transactions, instance) => {
+      const before = instance.state;
       instance.update(transactions);
       active.state = instance.state;
-      redraw();
+      if (before.doc !== instance.state.doc) active.autosave.changed();
+      if (before.doc !== instance.state.doc || !before.selection.eq(instance.state.selection)) redraw();
     } });
     editor.current = view;
     view.scrollDOM.scrollTop = active.scrollTop;
@@ -156,7 +173,7 @@ function App() {
   }
 
   function askToSave(tab: Tab): Promise<Choice> {
-    setPromptName(tab.name);
+    setPromptTab(tab);
     return new Promise((resolve) => {
       const dialog = prompt.current;
       if (!dialog) return resolve('cancel');
@@ -166,22 +183,13 @@ function App() {
     });
   }
 
-  async function save(tab: Tab, saveAs: boolean) {
-    const document = tab.state.doc;
-    const result = await invoke<FileInfo | null>('save_document', {
-      id: tab.file?.id ?? null, text: encodeDocument(document.toString(), tab.format), saveAs,
-    });
-    if (!result) return false;
-    tab.file = result;
-    tab.saved = document;
-    redraw();
-    return true;
-  }
-
   async function canLeave(tab: Tab) {
+    if (tab.file && await tab.autosave.flush()) return true;
     if (!tab.dirty) return true;
     const choice = await askToSave(tab);
-    return choice === 'discard' || (choice === 'save' && await save(tab, false));
+    if (choice === 'discard') return true;
+    if (choice === 'cancel') return false;
+    return tab.autosave.run(() => tab.write(choice === 'saveAs'));
   }
 
   function openTab(opened?: OpenedFile) {
@@ -190,7 +198,7 @@ function App() {
       setActive(existing);
       return;
     }
-    const tab = new Tab(opened);
+    const tab = new Tab(redraw, opened);
     const placeholder = opened && tabs.length === 1 && !active.file && !active.state.doc.length && !active.dirty;
     setTabs(placeholder ? [tab] : [...tabs, tab]);
     setActive(tab);
@@ -206,7 +214,7 @@ function App() {
       if (Array.isArray(action)) {
         openTab(await invoke<OpenedFile>('open_workspace_document', { parts: action }));
       } else if (action === 'save' || action === 'saveAs') {
-        await save(tab, action === 'saveAs');
+        await tab.autosave.run(() => tab.write(action === 'saveAs'));
       } else if (action === 'open') {
         const opened = await invoke<OpenedFile | null>('open_document');
         if (opened) openTab(opened);
@@ -221,7 +229,7 @@ function App() {
       } else if (action === 'closeTab' && await canLeave(tab)) {
         if (tab.file) await invoke('close_document', { id: tab.file.id });
         const next = tabs.filter((item) => item !== tab);
-        if (!next.length) next.push(new Tab());
+        if (!next.length) next.push(new Tab(redraw));
         setTabs(next);
         if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
       } else if (action === 'quit') {
@@ -280,15 +288,16 @@ function App() {
     </header>
     <nav className="tabs" aria-label="Open documents">
       {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
-        <button aria-current={tab === active ? 'true' : undefined} title={tab.file?.path ?? tab.name}
+        <button aria-current={tab === active ? 'true' : undefined} title={tab.autosave.error || tab.file?.path || tab.name}
           disabled={working} onClick={() => setActive(tab)}>{tab.name}
-          {tab.dirty && <span className="dirty" aria-label="Unsaved changes" title="Unsaved changes" />}</button>
+          {tab.dirty && <span className="dirty" data-failed={Boolean(tab.autosave.error)} aria-label={tab.autosave.error ? 'Save failed' : 'Unsaved changes'} />}</button>
         <button className="tab-close" aria-label={`Close ${tab.name}`} disabled={working}
           onClick={() => void perform('closeTab', tab)}>×</button>
       </div>)}
     </nav>
-    {fileError && <div className="banner" role="alert"><span>{fileError}</span>
-      <button onClick={() => setFileError('')} aria-label="Dismiss error">×</button></div>}
+    {(fileError || active.autosave.error) && <div className="banner" role="alert"><span>{fileError || active.autosave.error}</span>
+      {fileError ? <button onClick={() => setFileError('')} aria-label="Dismiss error">×</button>
+        : <button disabled={working} onClick={() => void perform('save')}>Retry save</button>}</div>}
     <main className="workspace" data-outline={showOutline}>
       <FileTree {...{ folder, refresh }} disabled={working} onError={setFileError} onPick={() => void perform('folder')}
         onRefresh={() => void perform('refresh')} onOpen={(parts) => void perform(parts)} />
@@ -321,21 +330,24 @@ function App() {
       </aside>}
     </main>
     <footer className="statusbar">
-      <span>{active.dirty ? 'Modified' : active.file ? 'Saved' : 'New document'}</span>
+      <span>{active.autosave.writing ? 'Saving…' : active.autosave.error ? 'Save failed'
+        : active.dirty ? (active.file ? 'Autosave pending' : 'Unsaved draft') : active.file ? 'Saved' : 'New document'}</span>
       <span>Ln {line.number}, Col {position - line.from + 1}<span className="status-divider" />UTF-8{active.format.bom ? ' BOM' : ''}
         <span className="status-divider" />{active.format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
     </footer>
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;
-      resolvePrompt.current?.(value === 'save' || value === 'discard' ? value : 'cancel');
+      resolvePrompt.current?.(value === 'save' || value === 'saveAs' || value === 'discard' ? value : 'cancel');
       resolvePrompt.current = null;
     }}>
       <form method="dialog">
         <h2 id="save-title">Save changes?</h2>
-        <p>{promptName} has unsaved changes.</p>
+        <p>{promptTab?.name} has unsaved changes.</p>
+        {promptTab?.autosave.error && <p className="preview-error">{promptTab.autosave.error}</p>}
         <div className="dialog-actions">
           <button value="cancel" autoFocus>Cancel</button>
           <button value="discard">Discard</button>
+          {promptTab?.autosave.error && <button value="saveAs">Save As…</button>}
           <button className="primary" value="save">Save</button>
         </div>
       </form>
