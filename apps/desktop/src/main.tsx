@@ -7,9 +7,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
 import { editorState, presentation, sourcePresentation } from './editor';
-import { buildPreview } from './preview';
+import { buildPreview, linkTarget } from './preview';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
+import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
+import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
 import { FileTree, workspaceParts, type FileInfo, type Folder, type OpenedFile } from './workspace';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { livePreview } from './live-preview';
@@ -96,6 +98,7 @@ function App({ settings }: { settings: SettingsState }) {
   const [working, setWorking] = useState(false);
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
+  const [nativeMenu, setNativeMenu] = useState(nativeChrome);
   const [promptTab, setPromptTab] = useState<Tab | null>(null);
   const [showFiles, setShowFiles] = useState(() => !window.matchMedia('(max-width: 640px)').matches);
   const [showOutline, setShowOutline] = useState(() => !window.matchMedia('(max-width: 900px)').matches);
@@ -303,6 +306,98 @@ function App({ settings }: { settings: SettingsState }) {
 
   const performRef = useRef(perform);
   performRef.current = perform;
+
+  // A frameless window cannot borrow the OS title bar colour, so the app draws its own. If the
+  // platform refuses, the native frame stays and the app keeps its own chrome out of the way.
+  const [frameless, setFrameless] = useState(!nativeChrome);
+  useEffect(() => {
+    if (nativeChrome) return;
+    void getCurrentWindow().setDecorations(false).catch((error) => {
+      setFrameless(false);
+      setFileError(String(error));
+    });
+  }, []);
+
+  // Links never navigate the webview: rendered links open on click, editor links on Ctrl/Cmd
+  // click, because a plain click in the editor has to place the caret.
+  useEffect(() => {
+    const open = (url: string | null) => {
+      if (!url) return;
+      void invoke('open_external', { url }).catch((error) => setFileError(String(error)));
+    };
+    const linkIn = (target: EventTarget | null) => target instanceof Element ? target.closest('a[data-href]') : null;
+    const click = (event: MouseEvent) => {
+      const anchor = linkIn(event.target);
+      if (anchor) {
+        if (!reading) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
+        return;
+      }
+      const live = event.target instanceof Element ? event.target.closest('.live-link[data-href]') : null;
+      if (live && (event.ctrlKey || event.metaKey)) { event.preventDefault(); open(linkTarget(live.getAttribute('data-href'))); }
+    };
+    const keydown = (event: KeyboardEvent) => {
+      const anchor = event.key === 'Enter' ? linkIn(event.target) : null;
+      if (anchor && !reading) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
+    };
+    window.document.addEventListener('click', click, true);
+    window.document.addEventListener('keydown', keydown, true);
+    return () => {
+      window.document.removeEventListener('click', click, true);
+      window.document.removeEventListener('keydown', keydown, true);
+    };
+  }, [reading]);
+
+  // The tab strip doubles as the window frame, so the taskbar and the window switcher take the
+  // document name from the page title.
+  const windowTitle = `${localName(active)} — MDEditor`;
+  useEffect(() => { window.document.title = windowTitle; }, [windowTitle]);
+
+  // macOS keeps the menu bar in the system bar, like other native applications. The in-app menus
+  // stay as a fallback when the native menu cannot be installed.
+  const translateRef = useRef(t);
+  translateRef.current = t;
+  useEffect(() => {
+    if (!nativeChrome) return;
+    const text = translateRef.current;
+    let disposed = false;
+    const file: MenuEntry[] = [
+      { id: 'new', text: text('newNote'), accelerator: 'CmdOrCtrl+N', action: () => performRef.current('new') },
+      { id: 'open', text: `${text('openFile')}…`, accelerator: 'CmdOrCtrl+O', action: () => performRef.current('open') },
+      { id: 'folder', text: `${text('openFolder')}…`, accelerator: 'CmdOrCtrl+Shift+O', action: () => performRef.current('folder') },
+      { id: 'closeFolder', text: text('closeFolder'), enabled: folder !== null, action: () => performRef.current('closeFolder') },
+      { item: 'Separator' },
+      { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', action: () => performRef.current('save') },
+      { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
+      { item: 'Separator' },
+      { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => settingsDialog.current?.showModal() },
+    ];
+    const edit: MenuEntry[] = [];
+    for (const section of editItems) {
+      if (edit.length) edit.push({ item: 'Separator' });
+      for (const { label, level, shortcut, command } of section) {
+        edit.push({
+          text: text(label, level ? { level } : undefined),
+          enabled: !reading,
+          accelerator: accelerator(shortcut),
+          action: () => { const view = editor.current; if (view) { view.focus(); command(view); } },
+        });
+      }
+    }
+    edit.push({ item: 'Separator' }, { item: 'Cut' }, { item: 'Copy' }, { item: 'Paste' }, { item: 'SelectAll' });
+    const items: MenuEntry[] = [
+      { text: 'MDEditor', items: [{ item: { About: null } }, { item: 'Separator' }, { item: 'Hide' },
+        { item: 'HideOthers' }, { item: 'ShowAll' }, { item: 'Separator' }, { item: 'Quit' }] },
+      { text: text('fileMenu'), items: file },
+      { text: text('editMenu'), items: edit },
+      { text: 'Window', items: [{ item: 'Minimize' }, { item: 'Maximize' }, { item: 'Separator' }, { item: 'CloseWindow' }] },
+    ];
+    void setAppMenu(items).then(() => {
+      if (!disposed) setNativeMenu(true);
+    }).catch(() => {
+      if (!disposed) setNativeMenu(false);
+    });
+    return () => { disposed = true; };
+  }, [language, folder, reading]);
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open) return;
@@ -336,9 +431,70 @@ function App({ settings }: { settings: SettingsState }) {
     };
   }, []);
 
-  return <div className="app" data-files={showFiles} data-outline={showOutline} style={{
-    '--files-width': `${dockedFilesWidth}px`, '--outline-width': `${dockedOutlineWidth}px`,
-  } as CSSProperties}>
+  return <div className="app" data-files={showFiles} data-outline={showOutline}
+    data-platform={nativeChrome ? 'mac' : 'desktop'} data-menubar={nativeChrome && nativeMenu ? 'native' : 'app'}
+    style={{ '--files-width': `${dockedFilesWidth}px`, '--outline-width': `${dockedOutlineWidth}px` } as CSSProperties}>
+    <header className="tab-strip" onPointerDown={windowDrag.onPointerDown}
+      onDoubleClick={nativeChrome ? undefined : windowDrag.onDoubleClick}>
+      <div className="bar-leading">
+        <button className="icon-button file-toggle" type="button" title={t('fileSidebar')} aria-label={t('fileSidebar')}
+          aria-controls="file-sidebar" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
+          <PanelLeft size={17} aria-hidden="true" />
+        </button>
+        <div className="menu-bar">
+          <Menu className="file-menu" label={t('fileMenu')}>
+            {(close) => <div className="menu-panel command-list" aria-label={t('fileMenu')}>
+              {([
+                ['new', FilePlus2, 'newNote', 'N'], ['open', FileText, 'openFile', 'O'], ['folder', FolderOpen, 'openFolder', '⇧ O'],
+                ['closeFolder', FolderMinus, 'closeFolder', ''], ['save', Save, 'save', 'S'], ['saveAs', Save, 'saveAs', '⇧ S'],
+              ] as const).map(([action, Icon, label, shortcut]) => <button type="button" key={action} disabled={working || (action === 'closeFolder' && !folder)}
+                onClick={() => { close(); void perform(action); }}>
+                <Icon size={15} aria-hidden="true" />{t(label)}{['open', 'folder'].includes(action) ? '…' : ''}
+                {shortcut && <kbd>{shortcutLabel(shortcut)}</kbd>}
+              </button>)}
+              <hr />
+              <button type="button" disabled={working} onClick={() => { close(); settingsDialog.current?.showModal(); }}>
+                <Settings2 size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
+              </button>
+            </div>}
+          </Menu>
+          <Menu className="edit-menu" label={t('editMenu')}>
+            {(close) => <div className="menu-panel command-list" aria-label={t('editMenu')}>
+              {editItems.map((section, index) => <div key={index} className="command-section">
+                {section.map(({ label, level, shortcut, command }) => <button key={label + (level ?? '')} type="button"
+                  disabled={working || reading} onClick={() => {
+                    close();
+                    const view = editor.current;
+                    if (view) { view.focus(); command(view); }
+                  }}>{t(label, level ? { level } : undefined)}
+                  {shortcut && <kbd>{shortcutLabel(shortcut.replace('Mod-', '').replace('Shift-', '⇧ ').toUpperCase())}</kbd>}
+                </button>)}
+              </div>)}
+            </div>}
+          </Menu>
+        </div>
+      </div>
+      <div className="bar-tabs">
+        <nav className="tabs" aria-label={t('tabs')}>
+          {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
+            <button className="tab-name" aria-current={tab === active ? 'true' : undefined}
+              title={tab.autosave.error || tab.file?.path || localName(tab)} disabled={working} onClick={() => setActive(tab)}>
+              <FileText size={14} aria-hidden="true" /><span>{localName(tab)}</span>
+              {tab.dirty && <span className="dirty" data-failed={Boolean(tab.autosave.error)} aria-label={t(tab.autosave.error ? 'saveFailed' : 'unsavedChanges')} />}
+            </button>
+            <button className="icon-button tab-close" title={t('closeTab', { name: localName(tab) })} aria-label={t('closeTab', { name: localName(tab) })} disabled={working}
+              onClick={() => void perform('closeTab', tab)}><X size={13} aria-hidden="true" /></button>
+          </div>)}
+        </nav>
+        <button className="icon-button tab-add" type="button" title={t('newTab')} aria-label={t('newTab')} disabled={working} onClick={() => void perform('new')}>
+          <Plus size={17} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="bar-trailing">
+        {frameless && <WindowControls labels={{ minimize: t('minimize'), maximize: t('maximize'), restore: t('restore'), close: t('close') }} />}
+      </div>
+    </header>
+    <div className="shell">
     <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
       onPick={() => void perform('folder')} onNew={() => void perform('new')}
       onClose={() => void perform('closeFolder')} onRefresh={() => void perform('refresh')}
@@ -350,58 +506,6 @@ function App({ settings }: { settings: SettingsState }) {
       }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => settingsDialog.current?.showModal()}>
         <Settings2 size={16} aria-hidden="true" />{t('settings')}
       </button>} />
-    <header className="tab-strip">
-      <button className="icon-button file-toggle" type="button" title={t('fileSidebar')} aria-label={t('fileSidebar')}
-        aria-controls="file-sidebar" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
-        <PanelLeft size={17} aria-hidden="true" />
-      </button>
-      <nav className="tabs" aria-label={t('tabs')}>
-        {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
-          <button className="tab-name" aria-current={tab === active ? 'true' : undefined}
-            title={tab.autosave.error || tab.file?.path || localName(tab)} disabled={working} onClick={() => setActive(tab)}>
-            <FileText size={14} aria-hidden="true" /><span>{localName(tab)}</span>
-            {tab.dirty && <span className="dirty" data-failed={Boolean(tab.autosave.error)} aria-label={t(tab.autosave.error ? 'saveFailed' : 'unsavedChanges')} />}
-          </button>
-          <button className="icon-button tab-close" title={t('closeTab', { name: localName(tab) })} aria-label={t('closeTab', { name: localName(tab) })} disabled={working}
-            onClick={() => void perform('closeTab', tab)}><X size={13} aria-hidden="true" /></button>
-        </div>)}
-      </nav>
-      <button className="icon-button tab-add" type="button" title={t('newTab')} aria-label={t('newTab')} disabled={working} onClick={() => void perform('new')}>
-        <Plus size={17} aria-hidden="true" />
-      </button>
-      <div className="menu-bar">
-        <Menu className="file-menu" label={t('fileMenu')}>
-          {(close) => <div className="menu-panel command-list" aria-label={t('fileMenu')}>
-            {([
-              ['new', FilePlus2, 'newNote', 'N'], ['open', FileText, 'openFile', 'O'], ['folder', FolderOpen, 'openFolder', '⇧ O'],
-              ['closeFolder', FolderMinus, 'closeFolder', ''], ['save', Save, 'save', 'S'], ['saveAs', Save, 'saveAs', '⇧ S'],
-            ] as const).map(([action, Icon, label, shortcut]) => <button type="button" key={action} disabled={working || (action === 'closeFolder' && !folder)}
-              onClick={() => { close(); void perform(action); }}>
-              <Icon size={15} aria-hidden="true" />{t(label)}{['open', 'folder'].includes(action) ? '…' : ''}
-              {shortcut && <kbd>{shortcutLabel(shortcut)}</kbd>}
-            </button>)}
-            <hr />
-            <button type="button" disabled={working} onClick={() => { close(); settingsDialog.current?.showModal(); }}>
-              <Settings2 size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
-            </button>
-          </div>}
-        </Menu>
-        <Menu className="edit-menu" label={t('editMenu')}>
-          {(close) => <div className="menu-panel command-list" aria-label={t('editMenu')}>
-            {editItems.map((section, index) => <div key={index} className="command-section">
-              {section.map(({ label, level, shortcut, command }) => <button key={label + (level ?? '')} type="button"
-                disabled={working || reading} onClick={() => {
-                  close();
-                  const view = editor.current;
-                  if (view) { view.focus(); command(view); }
-                }}>{t(label, level ? { level } : undefined)}
-                {shortcut && <kbd>{shortcutLabel(shortcut.replace('Mod-', '').replace('Shift-', '⇧ ').toUpperCase())}</kbd>}
-              </button>)}
-            </div>)}
-          </div>}
-        </Menu>
-      </div>
-    </header>
     <main className="workspace">
       <section className="document-pane" aria-label={t('document')}>
         <header className="document-tools">
@@ -452,8 +556,6 @@ function App({ settings }: { settings: SettingsState }) {
         {dockOutline && <SidebarResize side="right" label={t('resizeOutline')} controls="outline-sidebar"
           width={dockedOutlineWidth} limit={limit} onResize={setOutlineWidth} />}
         <header className="sidebar-header"><ListTree size={15} aria-hidden="true" /><h2>{t('outline')}</h2>
-          <button className="icon-button" type="button" title={t('hideOutline')} aria-label={t('hideOutline')}
-            onClick={() => setShowOutline(false)}><X size={14} aria-hidden="true" /></button>
         </header>
         <div className="tree-scroll">{headings.length ? <ul className="tree-list">
           {headings.map((heading, index) => <li key={'from' in heading ? heading.from : index}>
@@ -465,6 +567,7 @@ function App({ settings }: { settings: SettingsState }) {
         </ul> : <p className="tree-hint">{t('noHeadings')}</p>}</div>
       </aside>}
     </main>
+    </div>
     <footer className="statusbar">
       <span className="save-status" role="status" data-error={Boolean(active.autosave.error)}>
         {active.autosave.error ? <CircleAlert size={13} aria-hidden="true" /> : active.file && !active.dirty && <Check size={13} aria-hidden="true" />}{saveStatus}
@@ -472,6 +575,7 @@ function App({ settings }: { settings: SettingsState }) {
       <span>{!reading && <>{t('cursorPosition', { line: line.number, column: position - line.from + 1 })}<span className="status-divider" /></>}UTF-8{active.format.bom ? ' BOM' : ''}
         <span className="status-divider" />{active.format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
     </footer>
+    {frameless && <WindowResizers />}
     <SettingsDialog dialog={settingsDialog} state={settings} />
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;

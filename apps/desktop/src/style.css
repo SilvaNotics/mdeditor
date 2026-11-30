@@ -37,14 +37,44 @@ svg { flex: none; }
 
 .app {
   display: grid;
-  grid-template: 'files tabs' 2.8rem 'files work' minmax(0, 1fr) 'files status' 1.65rem / var(--files-width) minmax(0, 1fr);
+  grid-template-rows: 2.8rem minmax(0, 1fr) 1.65rem;
   height: 100vh;
 }
-.app[data-files="false"] { grid-template-columns: 0 minmax(0, 1fr); }
+/* The top bar and the status bar span the window; only the body below the bar is split into panes. */
+.shell {
+  position: relative;
+  display: grid;
+  grid-template: 'files work' minmax(0, 1fr) / var(--files-width) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.app[data-files="false"] .shell { grid-template-columns: 0 minmax(0, 1fr); }
+
+.window-controls { display: flex; align-self: stretch; }
+.window-control { display: grid; place-items: center; width: 2.9rem; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.window-control:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.window-close:hover:not(:disabled) { background: #c42b1c; color: #fff; }
+.window-resize { position: fixed; z-index: 60; }
+.window-resize[data-edge="n"] { inset: 0 6px auto; height: 4px; cursor: ns-resize; }
+.window-resize[data-edge="s"] { inset: auto 6px 0; height: 4px; cursor: ns-resize; }
+.window-resize[data-edge="e"] { inset: 6px 0 6px auto; width: 4px; cursor: ew-resize; }
+.window-resize[data-edge="w"] { inset: 6px auto 6px 0; width: 4px; cursor: ew-resize; }
+.window-resize[data-edge="ne"] { inset: 0 0 auto auto; width: 8px; height: 8px; cursor: nesw-resize; }
+.window-resize[data-edge="nw"] { inset: 0 auto auto 0; width: 8px; height: 8px; cursor: nwse-resize; }
+.window-resize[data-edge="se"] { inset: auto 0 0 auto; width: 8px; height: 8px; cursor: nwse-resize; }
+.window-resize[data-edge="sw"] { inset: auto auto 0 0; width: 8px; height: 8px; cursor: nesw-resize; }
 .icon-button, .menu summary { display: inline-grid; flex: none; place-items: center; width: 1.85rem; height: 1.85rem; padding: 0; border: 0; border-radius: .35rem; background: transparent; color: var(--muted); }
 .icon-button:hover:not(:disabled), .menu summary:hover, .menu[open] summary { color: var(--text); background: var(--hover); }
-.tab-strip { grid-area: tabs; display: flex; align-items: center; gap: .4rem; padding: 0 .65rem; background: var(--background); border-bottom: 1px solid var(--border); min-width: 0; }
+/* The bar is split like the body below it: the sidebar toggle and the menus sit over the file
+   sidebar, the tabs over the editor and the window controls over the outline. */
+.tab-strip { --leading: var(--files-width); --trailing: auto; display: grid; grid-template-columns: var(--leading) minmax(0, 1fr) var(--trailing); align-items: stretch; background: var(--background); border-bottom: 1px solid var(--border); min-width: 0; user-select: none; }
+.app[data-files="false"] .tab-strip { --leading: auto; }
+.app[data-outline="true"] .tab-strip { --trailing: var(--outline-width); }
+.bar-leading { display: flex; align-items: center; gap: .1rem; min-width: 0; padding-inline: .65rem; }
+.bar-tabs { display: flex; align-items: center; min-width: 0; padding-inline-start: .35rem; }
+.bar-trailing { display: flex; justify-content: flex-end; min-width: 0; }
 .tabs { flex: 0 1 auto; display: flex; align-self: end; min-width: 0; overflow: auto hidden; margin-bottom: -1px; }
+.tab-add { margin-inline-end: auto; }
 .tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 15rem; gap: .15rem; height: 2.25rem; border: 1px solid transparent; border-radius: .45rem .45rem 0 0; padding-right: .25rem; color: var(--muted); }
 .tab[data-active="true"] { background: var(--surface); color: var(--text); border-color: var(--border); border-bottom-color: var(--surface); }
 .tab-name { display: flex; align-items: center; gap: .4rem; min-width: 0; height: 100%; padding: .35rem .45rem .35rem .65rem; border: 0; background: transparent; text-align: start; }
@@ -53,7 +83,6 @@ svg { flex: none; }
 .tab-close { width: 1.45rem; height: 1.45rem; }
 .dirty { flex: none; width: .38rem; height: .38rem; border-radius: 50%; background: var(--warning); }
 .dirty[data-failed="true"] { background: var(--error); }
-.file-menu { margin-inline-start: auto; }
 
 .file-tree, .outline { display: flex; min-width: 0; min-height: 0; flex-direction: column; background: var(--background); position: relative; }
 .file-tree { grid-area: files; border-inline-end: 1px solid var(--border); }
@@ -120,6 +149,8 @@ svg { flex: none; }
 .rendered > :first-child { margin-top: 0; }
 .rendered h1, .rendered h2, .rendered h3 { line-height: 1.2; }
 .rendered a { color: var(--accent); }
+.rendered a[data-href] { cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
+.rendered a[data-href]:hover { filter: brightness(1.15); }
 .rendered img { display: inline-block; max-width: 100%; height: auto; }
 .rendered .preview-diagram { display: block; margin: 1rem auto; }
 .rendered summary { cursor: pointer; }
@@ -152,6 +183,7 @@ svg { flex: none; }
 .live-del { text-decoration: line-through; }
 .live-code { font-family: var(--mono); background: var(--code); padding-inline: .16em; border-radius: .2rem; }
 .live-link { color: var(--accent); text-decoration: underline; text-underline-offset: .16em; }
+.live-link[data-href] { cursor: pointer; }
 .live-quote { color: var(--muted); border-inline-start: 2px solid var(--border); padding-inline-start: .45rem !important; }
 .live-syntax { color: var(--muted); }
 .live-marker { color: var(--accent); }
@@ -165,7 +197,7 @@ svg { flex: none; }
 .live-heading-1, .live-heading-2, .reading h1, .reading h2 { letter-spacing: -.025em; }
 .banner { display: flex; align-items: center; gap: .5rem; background: var(--error-background); color: var(--error); padding: .35rem .65rem; font-size: .82rem; overflow-wrap: anywhere; }
 .banner span { flex: 1; }
-.statusbar { grid-area: status; display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-top: 1px solid var(--border); padding: 0 .65rem; color: var(--muted); background: var(--background); font-size: .7rem; }
+.statusbar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-top: 1px solid var(--border); padding: 0 .65rem; color: var(--muted); background: var(--background); font-size: .7rem; }
 .statusbar > span { display: flex; align-items: center; gap: .45rem; min-width: 0; white-space: nowrap; }
 .save-status[data-error="true"] { color: var(--error); }
 .status-divider { height: .65rem; border-inline-start: 1px solid var(--border); }
@@ -187,15 +219,24 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
   .modes button span { display: none; }
 }
 @media (max-width: 640px) {
-  .app, .app[data-files="false"] { grid-template-columns: 0 minmax(0, 1fr); }
-  .file-tree { position: absolute; inset: 2.8rem auto 1.65rem 0; width: min(14rem, 46vw); z-index: 12; box-shadow: .25rem 0 1rem rgb(0 0 0 / 12%); }
+  .shell, .app[data-files="false"] .shell { grid-template-columns: 0 minmax(0, 1fr); }
+  .file-tree { position: absolute; inset: 0 auto 0 0; width: min(14rem, 46vw); z-index: 12; box-shadow: .25rem 0 1rem rgb(0 0 0 / 12%); }
   .breadcrumbs > :not(strong) { display: none; }
   .tab { max-width: 11rem; }
 }
 
-.menu-bar { display: flex; margin-inline-start: auto; gap: .16rem; }
+.menu-bar { display: flex; gap: .1rem; }
+.app[data-menubar="native"] .menu-bar { display: none; }
+/* macOS keeps its traffic lights at the window edge and the application menu in the system menu
+   bar, the way Obsidian and DSH do: the bar is 52px tall so the lights sit comfortably inside it
+   and the leading zone starts after the frame space. */
+.app[data-platform="mac"] { grid-template-rows: 3.25rem minmax(0, 1fr) 1.65rem; }
+.app[data-platform="mac"] .tab-strip { --leading: max(0px, calc(var(--files-width) - 4.875rem)); padding-inline-start: 4.875rem; }
+/* DSH puts the collapse toggle at the far edge of the sidebar column; elsewhere it stays first. */
+.app[data-platform="mac"] .bar-leading .file-toggle { order: 1; margin-inline-start: auto; }
+.app[data-platform="mac"][data-files="false"] .tab-strip { --leading: auto; }
 .menu-bar summary { width: auto; padding-inline: .48rem; font-size: .75rem; white-space: nowrap; }
-.command-list { inset: calc(100% + .35rem) 0 auto auto; max-height: calc(100vh - 3.25rem); overflow: auto; min-width: 12rem; }
+.command-list { inset: calc(100% + .35rem) auto auto 0; max-height: calc(100vh - 3.25rem); overflow: auto; min-width: 12rem; }
 .command-list button { display: flex; align-items: center; gap: .45rem; border: 0; background: transparent; text-align: start; width: 100%; white-space: nowrap; }
 .command-list hr, .command-section + .command-section { border: 0; border-top: 1px solid var(--border); margin: .22rem 0 0; padding-top: .22rem; }
 .settings-trigger { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .35rem; border: 0; background: transparent; text-align: start; color: var(--muted); }
