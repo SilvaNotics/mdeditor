@@ -10,13 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-24.04
-            bundle: deb
-          - os: macos-latest
-            bundle: app
-          - os: windows-latest
-            bundle: nsis
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +19,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Set up Rust
         run: rustup update stable && rustup default stable
       - name: Install Linux desktop dependencies
@@ -45,7 +42,20 @@ jobs:
           npm run build
       - name: Test native bridge
         working-directory: apps/desktop/src-tauri
-        run: cargo test --locked
-      - name: Package desktop app
+        run: cargo test --release --features custom-protocol --locked
+      - name: Build portable desktop executable
+        if: runner.os != 'macOS'
         working-directory: apps/desktop
-        run: npm run tauri build -- --bundles ${{ matrix.bundle }}
+        run: npm run tauri build -- --no-bundle --ci -- --locked
+      - name: Build macOS app bundle
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: npm run tauri build -- --bundles app --ci -- --locked
+      - name: Archive and check the 20 MB limit
+        run: python scripts/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mdeditor-${{ matrix.os }}
+          path: build/packages/*
+          if-no-files-found: error
+          compression-level: 0

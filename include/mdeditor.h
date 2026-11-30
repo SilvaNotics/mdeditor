@@ -18,11 +18,17 @@ enum {
     MDEDITOR_IO,
     MDEDITOR_UTF8,
     MDEDITOR_MEMORY,
-    MDEDITOR_RENDER
+    MDEDITOR_RENDER,
+    MDEDITOR_LIMIT
 };
 
+#define MDEDITOR_MAX_DOCUMENT_BYTES (16u * 1024u * 1024u)
+#define MDEDITOR_MAX_HTML_BYTES (64u * 1024u * 1024u)
+
 /* Paths are NUL-terminated UTF-8. Text can contain NUL and is sized in bytes.
- * Successful output is NUL-terminated. Free it with mdeditor_free.
+ * Documents are limited to 16 MiB and rendered HTML to 64 MiB.
+ * Reads accept only regular files. Successful output is NUL-terminated.
+ * Free it with mdeditor_free.
  * A failed read or render leaves the output buffer empty. */
 int mdeditor_read_file(const char *path, mdeditor_buffer *out);
 int mdeditor_write_file(const char *path, const char *data, size_t len);

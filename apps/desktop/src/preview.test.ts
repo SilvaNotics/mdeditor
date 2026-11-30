@@ -40,3 +40,30 @@ test('keeps failed content readable and limits preview image requests to relativ
     expect(result.textContent).toContain(text);
   }
 });
+
+
+test('bounds the number and total bytes of local images loaded by a preview', async () => {
+  const html = '<img src="local.png" alt="Local">'.repeat(65);
+  const load = vi.fn().mockRejectedValue(new Error('missing'));
+  await buildPreview(html, load, signal(), diagrams);
+  expect(load).toHaveBeenCalledTimes(64);
+
+  const revoke = vi.fn();
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:test';
+    static revokeObjectURL = revoke;
+  });
+  const controller = new AbortController();
+  try {
+    const bytes = new ArrayBuffer(16 * 1024 * 1024);
+    const read = vi.fn().mockResolvedValue(bytes);
+    const result = await buildPreview(html, read, controller.signal, diagrams);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(result.querySelectorAll('img')).toHaveLength(2);
+    expect(result.querySelectorAll('.image-placeholder')).toHaveLength(63);
+    controller.abort();
+    expect(revoke).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

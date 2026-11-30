@@ -6,6 +6,7 @@
 typedef struct {
     mdeditor_buffer value;
     size_t capacity;
+    size_t limit;
     int status;
 } buffer_builder;
 

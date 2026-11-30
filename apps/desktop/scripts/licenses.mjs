@@ -23,7 +23,9 @@ for (const [path, entry] of Object.entries(lock.packages)) {
   add(pkg.name, pkg.version, pkg.license, directory, null, pkg.repository?.url ?? pkg.repository);
 }
 
-const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--format-version', '1'], {
+const host = () => execFileSync('rustc', ['-vV'], { encoding: 'utf8' }).match(/^host: (.+)$/m)[1].trim();
+const target = process.env.TAURI_ENV_TARGET_TRIPLE || host();
+const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--locked', '--format-version', '1', '--filter-platform', target], {
   cwd: join(app, 'src-tauri'), encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
 }));
 const packages = new Map(metadata.packages.map((pkg) => [pkg.id, pkg]));

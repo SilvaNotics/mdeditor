@@ -12,6 +12,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wchar.h>
+#include <fcntl.h>
+#include <io.h>
 
 static wchar_t *wide_path(const char *path)
 {
@@ -26,12 +28,41 @@ static wchar_t *wide_path(const char *path)
     return result;
 }
 
-static FILE *open_read(const char *path)
+static int open_read(const char *path, FILE **out)
 {
     wchar_t *wide = wide_path(path);
-    FILE *file = wide ? _wfopen(wide, L"rb") : NULL;
+    if (!wide)
+        return MDEDITOR_IO;
+    // Avoid opening the Win32 device namespace. Extended-length disk paths still work.
+    if (wcsncmp(wide, L"\\\\.\\", 4) == 0) {
+        free(wide);
+        return MDEDITOR_IO;
+    }
+    HANDLE handle = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE |
+                               FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     free(wide);
-    return file;
+    if (handle == INVALID_HANDLE_VALUE)
+        return MDEDITOR_IO;
+    LARGE_INTEGER size;
+    if (GetFileType(handle) != FILE_TYPE_DISK || !GetFileSizeEx(handle, &size)) {
+        CloseHandle(handle);
+        return MDEDITOR_IO;
+    }
+    if (size.QuadPart > MDEDITOR_MAX_DOCUMENT_BYTES) {
+        CloseHandle(handle);
+        return MDEDITOR_LIMIT;
+    }
+    int fd = _open_osfhandle((intptr_t)handle, _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(handle);
+        return MDEDITOR_IO;
+    }
+    *out = _fdopen(fd, "rb");
+    if (!*out) {
+        _close(fd);
+        return MDEDITOR_IO;
+    }
+    return MDEDITOR_OK;
 }
 
 static int write_atomic(const char *path, const char *data, size_t len)
@@ -45,6 +76,10 @@ static int write_atomic(const char *path, const char *data, size_t len)
     if (slash && (!name || slash > name))
         name = slash;
     size_t prefix = name ? (size_t)(name - wide) + 1 : (wide[0] && wide[1] == L':' ? 2 : 0);
+    if (prefix > SIZE_MAX / sizeof(wchar_t) - 40) {
+        free(wide);
+        return MDEDITOR_MEMORY;
+    }
     wchar_t *temp = malloc((prefix + 40) * sizeof(wchar_t));
     if (!temp) {
         free(wide);
@@ -83,12 +118,31 @@ static int write_atomic(const char *path, const char *data, size_t len)
 }
 #else
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-static FILE *open_read(const char *path)
+static int open_read(const char *path, FILE **out)
 {
-    return fopen(path, "rb");
+    // Opening a FIFO for a blocking read would wait before we could check its type.
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0)
+        return MDEDITOR_IO;
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+        close(fd);
+        return MDEDITOR_IO;
+    }
+    if (info.st_size > MDEDITOR_MAX_DOCUMENT_BYTES) {
+        close(fd);
+        return MDEDITOR_LIMIT;
+    }
+    *out = fdopen(fd, "rb");
+    if (!*out) {
+        close(fd);
+        return MDEDITOR_IO;
+    }
+    return MDEDITOR_OK;
 }
 
 static int write_atomic(const char *path, const char *data, size_t len)
@@ -100,6 +154,8 @@ static int write_atomic(const char *path, const char *data, size_t len)
         return MDEDITOR_IO;
     const char *name = strrchr(path, '/');
     size_t prefix = name ? (size_t)(name - path) + 1 : 0;
+    if (prefix > SIZE_MAX - sizeof suffix)
+        return MDEDITOR_MEMORY;
     char *temp = malloc(prefix + sizeof suffix);
     if (!temp)
         return MDEDITOR_MEMORY;
@@ -148,18 +204,24 @@ int mdeditor_read_file(const char *path, mdeditor_buffer *out)
     *out = (mdeditor_buffer){0};
     if (!valid_path(path))
         return MDEDITOR_ARGUMENT;
-    FILE *file = open_read(path);
-    if (!file)
-        return MDEDITOR_IO;
-    buffer_builder buffer = {0};
+    FILE *file;
+    int status = open_read(path, &file);
+    if (status != MDEDITOR_OK)
+        return status;
+    buffer_builder buffer = { .limit = MDEDITOR_MAX_DOCUMENT_BYTES };
     char chunk[8192];
-    size_t count;
     mdeditor_append(&buffer, "", 0);
-    while (buffer.status == MDEDITOR_OK && (count = fread(chunk, 1, sizeof chunk, file)) != 0)
+    while (buffer.status == MDEDITOR_OK) {
+        size_t count = fread(chunk, 1, sizeof chunk, file);
+        if (ferror(file)) {
+            buffer.status = MDEDITOR_IO;
+            break;
+        }
         mdeditor_append(&buffer, chunk, count);
-    if (ferror(file))
-        buffer.status = MDEDITOR_IO;
-    if (fclose(file) != 0)
+        if (count < sizeof chunk)
+            break;
+    }
+    if (fclose(file) != 0 && buffer.status == MDEDITOR_OK)
         buffer.status = MDEDITOR_IO;
     if (buffer.status == MDEDITOR_OK && !mdeditor_valid_utf8(buffer.value.data, buffer.value.len))
         buffer.status = MDEDITOR_UTF8;
@@ -174,6 +236,8 @@ int mdeditor_write_file(const char *path, const char *data, size_t len)
 {
     if (!valid_path(path) || !data)
         return MDEDITOR_ARGUMENT;
+    if (len > MDEDITOR_MAX_DOCUMENT_BYTES)
+        return MDEDITOR_LIMIT;
     if (!mdeditor_valid_utf8(data, len))
         return MDEDITOR_UTF8;
     return write_atomic(path, data, len);

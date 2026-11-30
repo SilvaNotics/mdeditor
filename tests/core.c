@@ -47,5 +47,31 @@ int main(void)
     mdeditor_free(output.data);
     CHECK(mdeditor_render("", 0, 0, &output) == MDEDITOR_OK && output.len == 0);
     mdeditor_free(output.data);
+    CHECK(mdeditor_read_file(".", &output) == MDEDITOR_IO);
+    CHECK(output.data == NULL && output.len == 0);
+
+    const size_t limit = MDEDITOR_MAX_DOCUMENT_BYTES;
+    char *large = malloc(limit + 1);
+    CHECK(large != NULL);
+    memset(large, ' ', limit + 1);
+    CHECK(mdeditor_write_file(path, large, limit) == MDEDITOR_OK);
+    CHECK(mdeditor_read_file(path, &output) == MDEDITOR_OK && output.len == limit);
+    mdeditor_free(output.data);
+    FILE *oversized = fopen("oversized.md", "wb");
+    CHECK(oversized != NULL);
+    CHECK(fwrite(large, 1, limit + 1, oversized) == limit + 1);
+    CHECK(fclose(oversized) == 0);
+    CHECK(mdeditor_read_file("oversized.md", &output) == MDEDITOR_LIMIT);
+    CHECK(output.data == NULL && output.len == 0);
+    CHECK(mdeditor_write_file(path, large, limit + 1) == MDEDITOR_LIMIT);
+    CHECK(mdeditor_read_file(path, &output) == MDEDITOR_OK && output.len == limit);
+    mdeditor_free(output.data);
+    CHECK(mdeditor_render(large, limit + 1, 0, &output) == MDEDITOR_LIMIT);
+    CHECK(output.data == NULL && output.len == 0);
+    memset(large, '&', limit);
+    CHECK(mdeditor_render(large, limit, 0, &output) == MDEDITOR_LIMIT);
+    CHECK(output.data == NULL && output.len == 0);
+    free(large);
+    CHECK(remove("oversized.md") == 0);
     return 0;
 }

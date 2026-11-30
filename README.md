@@ -22,7 +22,7 @@ mdeditor cat notes.md
 mdeditor render notes.md > notes.html
 ```
 
-`cat` writes the original UTF-8 bytes, including any BOM and line endings. `render` writes an HTML document to standard output. Equations and Mermaid diagram definitions remain source text in CLI output. The HTML export blocks embedded resources. On Windows, use `cmd.exe` or PowerShell 7.4 or later for byte-preserving redirection.
+The core accepts UTF-8 documents up to 16 MiB and limits rendered HTML to 64 MiB. It reads regular files only. `cat` writes the original UTF-8 bytes, including any BOM and line endings. `render` writes an HTML document to standard output. Equations and Mermaid diagram definitions remain source text in CLI output. The HTML export blocks embedded resources. On Windows, use `cmd.exe` or PowerShell 7.4 or later for byte-preserving redirection.
 
 ## Run or package the desktop app
 
@@ -35,9 +35,13 @@ npm test
 npm run tauri dev
 ```
 
-Run `npm run tauri build` from `apps/desktop` to create desktop bundles for the host platform. To package only a Debian installer on Linux, run `npm run tauri build -- --bundles deb`. For native bridge tests, run `npm run build` and then `cargo test --locked --manifest-path src-tauri/Cargo.toml` from the same directory.
+Build the portable release on the target platform with Python 3 available. From `apps/desktop`, run `npm run tauri build -- --no-bundle --ci -- --locked` on Linux and Windows, or `npm run tauri build -- --bundles app --ci -- --locked` on macOS. Then run `python scripts/package.py` from the repository root (`python3` where appropriate). The script writes a `.tar.xz` on Linux and a `.zip` on Windows and macOS to `build/packages/`, with a maximum of 20,000,000 bytes per archive. CI builds and checks Linux x64, Windows x64, and both Apple Silicon and Intel macOS archives.
 
-Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB inside the document's directory. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
+Extract the archive and launch `mdeditor-desktop` on Linux, `mdeditor-desktop.exe` on Windows, or `MDEditor.app` on macOS. Linux requires GTK 3 and WebKitGTK 4.1 at runtime. Windows requires Microsoft Edge WebView2. CI builds are unsigned.
+
+For native bridge tests, run `npm run build` and then `cargo test --locked --manifest-path src-tauri/Cargo.toml` from `apps/desktop`.
+
+Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
 
 The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Ctrl or Cmd plus S, Shift+S, O, and N map to Save, Save As, Open, and New.
 

@@ -1,8 +1,6 @@
 #include "internal.h"
 #include "md4c-html.h"
 
-#include <limits.h>
-#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,15 +32,16 @@ void mdeditor_append(buffer_builder *buffer, const char *data, size_t len)
 {
     if (buffer->status != MDEDITOR_OK)
         return;
-    if (len >= SIZE_MAX - buffer->value.len) {
-        buffer->status = MDEDITOR_MEMORY;
+    if (len > buffer->limit - buffer->value.len) {
+        buffer->status = MDEDITOR_LIMIT;
         return;
     }
     size_t needed = buffer->value.len + len + 1;
     if (needed > buffer->capacity) {
         size_t capacity = buffer->capacity ? buffer->capacity : 4096;
+        const size_t maximum = buffer->limit + 1;
         while (capacity < needed)
-            capacity = capacity <= SIZE_MAX / 2 ? capacity * 2 : needed;
+            capacity = capacity <= maximum / 2 ? capacity * 2 : maximum;
         char *next = realloc(buffer->value.data, capacity);
         if (!next) {
             buffer->status = MDEDITOR_MEMORY;
@@ -66,12 +65,14 @@ int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *
     if (!out)
         return MDEDITOR_ARGUMENT;
     *out = (mdeditor_buffer){0};
-    if (!data || len > INT_MAX)
+    if (!data)
         return MDEDITOR_ARGUMENT;
+    if (len > MDEDITOR_MAX_DOCUMENT_BYTES)
+        return MDEDITOR_LIMIT;
     if (!mdeditor_valid_utf8(data, len))
         return MDEDITOR_UTF8;
 
-    buffer_builder buffer = {0};
+    buffer_builder buffer = { .limit = MDEDITOR_MAX_HTML_BYTES };
     mdeditor_append(&buffer, "", 0);
     unsigned flags = MD_DIALECT_GITHUB | MD_FLAG_NOHTML;
     if (preview)
@@ -91,10 +92,11 @@ const char *mdeditor_error(int status)
 {
     switch (status) {
     case MDEDITOR_OK: return "Success";
-    case MDEDITOR_ARGUMENT: return "Invalid argument or document too large to render";
+    case MDEDITOR_ARGUMENT: return "Invalid argument";
     case MDEDITOR_IO: return "File operation failed";
     case MDEDITOR_UTF8: return "Expected valid UTF-8";
     case MDEDITOR_MEMORY: return "Out of memory";
+    case MDEDITOR_LIMIT: return "Document exceeds 16 MiB or rendered HTML exceeds 64 MiB";
     default: return "Markdown rendering failed";
     }
 }
