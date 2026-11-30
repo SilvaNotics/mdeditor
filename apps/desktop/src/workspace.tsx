@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, FilePlus2, FileText, Folder as FolderIcon, FolderOpen, RefreshCw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { useTranslation } from './locale';
 
 export interface FileInfo { id: number; name: string; path: string }
 export interface OpenedFile { file: FileInfo; text: string }
@@ -24,6 +25,7 @@ interface TreeActions {
 }
 
 function Directory({ parts, actions }: { parts: string[]; actions: TreeActions }) {
+  const t = useTranslation();
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<DirectoryEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,7 +52,7 @@ function Directory({ parts, actions }: { parts: string[]; actions: TreeActions }
       <span className="tree-label">{parts.at(-1)}</span>
     </button>
     {open && (entries?.length ? <Entries entries={entries} parent={parts} actions={actions} />
-      : <p className="tree-hint">{loading ? 'Loading…' : 'No Markdown files'}</p>)}
+      : <p className="tree-hint">{t(loading ? 'loading' : 'noFiles')}</p>)}
   </li>;
 }
 
@@ -76,25 +78,26 @@ export function FileTree({ folder, hidden, refresh, footer, onNew, onPick, onRef
   onPick: () => void;
   onRefresh: () => void;
 }) {
-  return <aside id="file-sidebar" className="file-tree" aria-label="Files" hidden={hidden}>
-    <button className="workspace-picker" title={folder?.path ?? 'Open folder'} aria-label={folder ? `Change folder: ${folder.name}` : 'Open folder'}
+  const t = useTranslation();
+  return <aside id="file-sidebar" className="file-tree" aria-label={t('files')} hidden={hidden}>
+    <button className="workspace-picker" title={folder?.path ?? t('openFolder')} aria-label={folder ? t('changeFolder', { name: folder.name }) : t('openFolder')}
       disabled={actions.disabled} onClick={onPick}>
       <span className="workspace-icon"><FolderOpen size={17} aria-hidden="true" /></span>
-      <span className="workspace-name">{folder?.name ?? 'Open folder…'}</span>
+      <span className="workspace-name">{folder?.name ?? `${t('openFolder')}…`}</span>
       <ChevronRight size={14} aria-hidden="true" />
     </button>
     <header className="sidebar-header">
-      <h2>Files</h2>
-      <button className="icon-button" type="button" title="New note" aria-label="New note" disabled={actions.disabled} onClick={onNew}>
+      <h2>{t('files')}</h2>
+      <button className="icon-button" type="button" title={t('newNote')} aria-label={t('newNote')} disabled={actions.disabled} onClick={onNew}>
         <FilePlus2 size={15} aria-hidden="true" />
       </button>
-      {folder && <button className="icon-button" type="button" title="Refresh folder" aria-label="Refresh folder" disabled={actions.disabled} onClick={onRefresh}>
+      {folder && <button className="icon-button" type="button" title={t('refreshFolder')} aria-label={t('refreshFolder')} disabled={actions.disabled} onClick={onRefresh}>
         <RefreshCw size={14} aria-hidden="true" />
       </button>}
     </header>
     <div className="tree-scroll">{folder?.entries.length
       ? <Entries key={refresh} entries={folder.entries} parent={[]} actions={actions} />
-      : folder && <p className="tree-hint">No Markdown files</p>}
+      : folder && <p className="tree-hint">{t('noFiles')}</p>}
     </div>
     <footer className="sidebar-footer">{footer}</footer>
   </aside>;

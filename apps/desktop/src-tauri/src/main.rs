@@ -188,13 +188,13 @@ fn app_config(app: &AppHandle) -> Result<config::Config, String> {
 }
 
 #[tauri::command]
-async fn load_themes(app: AppHandle) -> Result<config::ThemeSettings, String> {
+async fn load_settings(app: AppHandle) -> Result<config::ThemeSettings, String> {
     background(move || app_config(&app)?.themes()).await
 }
 
 #[tauri::command]
-async fn select_theme(app: AppHandle, theme: String) -> Result<(), String> {
-    background(move || app_config(&app)?.select(&theme)).await
+async fn save_settings(app: AppHandle, theme: String, language: String) -> Result<(), String> {
+    background(move || app_config(&app)?.select(&theme, &language)).await
 }
 
 fn main() {
@@ -211,8 +211,8 @@ fn main() {
             close_document,
             render_markdown,
             read_preview_image,
-            load_themes,
-            select_theme
+            load_settings,
+            save_settings
         ])
         .run(tauri::generate_context!())
         .expect("failed to run MDEditor");

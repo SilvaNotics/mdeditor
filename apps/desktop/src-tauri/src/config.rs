@@ -34,6 +34,33 @@ pub fn portable_config(executable: &Path) -> Option<PathBuf> {
 #[derive(Deserialize, Serialize)]
 struct Settings {
     theme: String,
+    #[serde(default = "default_language")]
+    language: String,
+}
+
+fn default_language() -> String {
+    "en".into()
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "system".into(),
+            language: default_language(),
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct ObsidianManifest {
+    name: String,
+}
+
+#[derive(Serialize)]
+struct ObsidianTheme {
+    id: String,
+    name: String,
+    css: String,
 }
 
 #[derive(Serialize)]
@@ -45,6 +72,8 @@ pub struct ThemeFile {
 #[derive(Serialize)]
 pub struct ThemeSettings {
     theme: String,
+    language: String,
+    obsidian: Vec<ObsidianTheme>,
     directory: String,
     files: Vec<ThemeFile>,
     errors: Vec<String>,
@@ -66,14 +95,21 @@ impl Config {
         fs::create_dir_all(&themes).map_err(|error| format!("{}: {error}", self.0.display()))?;
         let settings = self.0.join("settings.json");
         if !settings.try_exists().map_err(|e| e.to_string())? {
-            self.select("system")?;
+            self.select("system", "en")?;
         }
         Ok((settings, themes))
     }
 
-    pub fn select(&self, theme: &str) -> Result<(), String> {
+    pub fn select(&self, theme: &str, language: &str) -> Result<(), String> {
+        if !matches!(language, "en" | "zh" | "ja" | "fr" | "de" | "ru")
+            || theme.is_empty()
+            || theme.len() > 1024
+        {
+            return Err("Invalid preferences".into());
+        }
         let settings = serde_json::to_string_pretty(&Settings {
             theme: theme.to_owned(),
+            language: language.to_owned(),
         })
         .map_err(|e| e.to_string())?;
         core::write(&self.0.join("settings.json"), &(settings + "\n"))
@@ -84,23 +120,31 @@ impl Config {
         let settings = core::read(&settings)
             .and_then(|text| serde_json::from_str::<Settings>(&text).map_err(|e| e.to_string()));
         let mut errors = Vec::new();
-        let theme = settings
-            .map(|settings| settings.theme)
-            .unwrap_or_else(|error| {
-                errors.push(format!("settings.json: {error}"));
-                "system".into()
-            });
+        let preferences = settings.unwrap_or_else(|error| {
+            errors.push(format!("settings.json: {error}"));
+            Settings::default()
+        });
         let mut files = Vec::new();
+        let mut obsidian = Vec::new();
         for entry in fs::read_dir(&themes).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let filename = entry.file_name();
             let file = Path::new(&filename);
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            if kind.is_dir() {
+                if let Some(name) = filename.to_str() {
+                    match read_obsidian(name, &entry.path()) {
+                        Ok(Some(theme)) => obsidian.push(theme),
+                        Ok(None) => {}
+                        Err(error) => errors.push(format!("{name}: {error}")),
+                    }
+                }
+                continue;
+            }
             let Some(name) = file.file_stem().and_then(|stem| stem.to_str()) else {
                 continue;
             };
-            if file.extension().is_none_or(|extension| extension != "json")
-                || !entry.file_type().map_err(|e| e.to_string())?.is_file()
-            {
+            if file.extension().is_none_or(|extension| extension != "json") || !kind.is_file() {
                 continue;
             }
             let data = (|| {
@@ -119,14 +163,43 @@ impl Config {
             }
         }
         files.sort_by(|left, right| left.id.cmp(&right.id));
+        obsidian.sort_by(|left, right| left.id.cmp(&right.id));
         errors.sort();
         Ok(ThemeSettings {
-            theme,
+            theme: preferences.theme,
+            language: preferences.language,
+            obsidian,
             directory: themes.to_string_lossy().into_owned(),
             files,
             errors,
         })
     }
+}
+
+fn read_obsidian(folder: &str, directory: &Path) -> Result<Option<ObsidianTheme>, String> {
+    let manifest = directory.join("manifest.json");
+    let css = directory.join("theme.css");
+    if !manifest.is_file() && !css.is_file() {
+        return Ok(None);
+    }
+    fn read(path: &Path, limit: u64) -> Result<String, String> {
+        let metadata =
+            fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !metadata.is_file() || metadata.len() > limit {
+            return Err(format!("Invalid theme file: {}", path.display()));
+        }
+        fs::read_to_string(path).map_err(|e| e.to_string())
+    }
+    let info: ObsidianManifest =
+        serde_json::from_str(&read(&manifest, 32_768)?).map_err(|e| e.to_string())?;
+    if info.name.trim().is_empty() {
+        return Err("Missing theme name".into());
+    }
+    Ok(Some(ObsidianTheme {
+        id: format!("obsidian:{folder}"),
+        name: info.name,
+        css: read(&css, 2_097_152)?,
+    }))
 }
 
 pub fn locate(
@@ -150,7 +223,7 @@ mod tests {
         let executable = base.join("MDEditor.app/Contents/MacOS/mdeditor-desktop");
         let global = locate(Ok(executable.clone()), || Ok(base.join("home"))).unwrap();
         assert_eq!(global.themes().unwrap().theme, "system");
-        global.select("midnight").unwrap();
+        global.select("midnight", "de").unwrap();
         assert_eq!(global.themes().unwrap().theme, "midnight");
         fs::write(base.join(PORTABLE_MARKER), "").unwrap();
         let portable = locate(Ok(executable), || {
@@ -164,7 +237,22 @@ mod tests {
         )
         .unwrap();
         fs::write(base.join(".mdeditor/themes/broken.json"), "invalid").unwrap();
+        let imported = base.join(".mdeditor/themes/First Theme");
+        fs::create_dir(&imported).unwrap();
+        fs::write(
+            imported.join("manifest.json"),
+            r#"{"name":"First Theme","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        fs::write(
+            imported.join("theme.css"),
+            ".theme-light { --text-normal: black; }",
+        )
+        .unwrap();
         let themes = portable.themes().unwrap();
+        assert_eq!(themes.obsidian[0].id, "obsidian:First Theme");
+        assert_eq!(themes.language, "en");
+        assert_eq!(global.themes().unwrap().language, "de");
         assert_eq!(themes.files[0].id, "user:theme");
         assert_eq!(themes.errors.len(), 1);
         assert_eq!(global.themes().unwrap().theme, "midnight");

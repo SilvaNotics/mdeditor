@@ -12,7 +12,6 @@ const tokens = ['background', 'surface', 'panel', 'hover', 'text', 'muted', 'bor
 type Token = typeof tokens[number];
 export type Theme = { id: string; name: string; appearance: 'light' | 'dark'; colors: Partial<Record<Token, string>> };
 export type ThemeFile = { id: string; data: unknown };
-export type ThemeSettings = { theme: string; directory: string; files: ThemeFile[]; errors: string[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

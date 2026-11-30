@@ -150,14 +150,7 @@ dialog h2 { margin: 0; font-size: 1.1rem; }
 .menu summary { cursor: pointer; list-style: none; }
 .menu summary::-webkit-details-marker { display: none; }
 .menu-panel { position: absolute; z-index: 15; min-width: 12rem; padding: .4rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); box-shadow: 0 .55rem 1.7rem rgb(0 0 0 / 18%); }
-.file-actions { inset: calc(100% + .35rem) 0 auto auto; }
-.file-actions button { display: flex; align-items: center; gap: .45rem; border: 0; background: transparent; text-align: start; width: 100%; white-space: nowrap; }
 kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inline-start: auto; padding-inline-start: .85rem; }
-.theme-menu summary { display: flex; align-items: center; justify-content: flex-start; width: 100%; padding: .35rem; gap: .5rem; font-size: .78rem; }
-.theme-panel { inset: auto auto calc(100% + .4rem) 0; width: min(19rem, calc(100vw - 2rem)); padding: .75rem; display: grid; justify-items: start; gap: .55rem; font-size: .8rem; }
-.theme-panel select { width: 100%; padding: .35rem; background: var(--panel); border: 1px solid var(--border); border-radius: .3rem; }
-.theme-panel p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.theme-panel code { display: block; }
 .theme-errors { margin: 0; padding-inline-start: 1rem; color: var(--error); overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
@@ -171,3 +164,28 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
   .breadcrumbs > :not(strong) { display: none; }
   .tab { max-width: 11rem; }
 }
+
+.menu-bar { display: flex; margin-inline-start: auto; gap: .16rem; }
+.menu-bar summary { width: auto; padding-inline: .48rem; font-size: .75rem; white-space: nowrap; }
+.command-list { inset: calc(100% + .35rem) 0 auto auto; max-height: calc(100vh - 3.25rem); overflow: auto; min-width: 12rem; }
+.command-list button { display: flex; align-items: center; gap: .45rem; border: 0; background: transparent; text-align: start; width: 100%; white-space: nowrap; }
+.command-list hr, .command-section + .command-section { border: 0; border-top: 1px solid var(--border); margin: .22rem 0 0; padding-top: .22rem; }
+.settings-trigger { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .35rem; border: 0; background: transparent; text-align: start; color: var(--muted); }
+.settings-dialog { width: min(33rem, calc(100vw - 2rem)); padding: 0; }
+.settings-header { display: flex; align-items: center; justify-content: space-between; padding: .85rem 1.1rem; border-bottom: 1px solid var(--border); }
+.settings-content { display: grid; gap: 1rem; padding: 1rem 1.1rem 1.2rem; }
+.setting-row { display: grid; grid-template-columns: 1fr minmax(0, 1fr); align-items: center; gap: 1rem; font-size: .86rem; }
+.setting-row select { padding: .42rem .55rem; min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: .35rem; background: var(--background); }
+.appearance-settings { border-top: 1px solid var(--border); display: grid; gap: .75rem; padding-top: .85rem; }
+.appearance-settings h3 { display: flex; align-items: center; gap: .46rem; margin: 0; font-size: .87rem; }
+.theme-directory { display: grid; gap: .33rem; color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
+.theme-directory code { padding: .38rem .5rem; background: var(--code); border-radius: .35rem; }
+.reload-themes { justify-self: start; display: inline-flex; align-items: center; gap: .45rem; }
+.cm-panels { color: var(--text); background: var(--background); }
+.cm-editor .cm-panel.cm-search { font: .78rem Inter, system-ui, sans-serif; padding: .35rem 1.7rem .35rem .5rem; }
+.cm-editor .cm-search input.cm-textfield, .cm-editor .cm-search button.cm-button { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .28rem; }
+.reading, .editor-host[data-mode="live"] .cm-scroller { font-family: var(--document-font, inherit); font-size: var(--document-size, 1rem); line-height: var(--document-line-height, 1.75); }
+.live-heading-1, .live-heading-2, .live-heading-3, .reading h1, .reading h2, .reading h3 { font-family: var(--heading-font, inherit); }
+.live-heading-1, .reading h1 { font-size: var(--heading-h1, 1.95em); }
+.live-heading-2, .reading h2 { font-size: var(--heading-h2, 1.55em); }
+.live-heading-3, .reading h3 { font-size: var(--heading-h3, 1.3em); }
