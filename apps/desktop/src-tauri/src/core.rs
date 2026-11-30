@@ -79,9 +79,14 @@ pub fn render(text: &str) -> Result<String, String> {
 mod tests {
     #[test]
     fn renders_preview_with_the_c_library() {
-        let html = super::render("# 中文\n\n$x$").unwrap();
+        let html = super::render(
+            "# 中文\n\n$x$ and <kbd>Enter</kbd>\n\n<details><summary>More</summary></details>",
+        )
+        .unwrap();
         assert!(html.contains("<h1>中文</h1>"));
         assert!(html.contains("<x-equation>x</x-equation>"));
+        assert!(html.contains("<kbd>Enter</kbd>"));
+        assert!(html.contains("<details><summary>More</summary></details>"));
         assert_eq!(super::render("").unwrap(), "");
     }
 }

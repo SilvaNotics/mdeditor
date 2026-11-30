@@ -67,3 +67,57 @@ test('bounds the number and total bytes of local images loaded by a preview', as
     vi.unstubAllGlobals();
   }
 });
+
+test('highlights labeled C and C++ fences without interpreting their contents as HTML', async () => {
+  const result = await buildPreview(
+    '<pre><code class="language-c">int x = 10; // 注释\nchar *s = "&lt;img src=x&gt;";</code></pre>' +
+    '<pre><code class="language-c++">int x = 20;</code></pre>' +
+    '<pre><code class="language-missing">int y = 20;</code></pre><pre><code>int z = 30;</code></pre>',
+    null, signal(), diagrams,
+  );
+  const [c, cpp, unknown, plain] = result.querySelectorAll('pre > code');
+  expect(c!.querySelector('.hljs-type, .hljs-keyword')?.textContent).toBe('int');
+  expect(c!.querySelector('.hljs-comment')?.textContent).toBe('// 注释');
+  expect(c!.textContent).toBe('int x = 10; // 注释\nchar *s = "<img src=x>";');
+  expect(c!.querySelector('img')).toBeNull();
+  expect(cpp!.querySelector('.hljs-number')?.textContent).toBe('20');
+  expect(unknown!.innerHTML).toBe('int y = 20;');
+  expect(plain!.innerHTML).toBe('int z = 30;');
+});
+
+test('preserves supported inline and block HTML while dropping document-controlled UI and active content', async () => {
+  const result = await buildPreview(
+    '<details open><summary>More</summary><p><kbd>Ctrl</kbd> <mark>Note</mark><sup>2</sup>' +
+    '<span class="app" id="root" style="display:none" onclick=""> words</span>' +
+    '<a href="https://example.com" target="_blank">reference</a></p></details>' +
+    '<table><tbody><tr><td colspan="2">wide</td></tr></tbody></table>' +
+    '<script>script text</script><style>p {display:none}</style><iframe></iframe><svg><title>svg</title></svg>' +
+    '<form><button>action</button></form><input type="text"><input type="checkbox" checked autofocus>',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelector('details[open] > summary')?.textContent).toBe('More');
+  expect(result.querySelector('kbd')?.textContent).toBe('Ctrl');
+  expect(result.querySelector('mark')?.textContent).toBe('Note');
+  expect(result.querySelector('sup')?.textContent).toBe('2');
+  expect(result.querySelector('td')?.colSpan).toBe(2);
+  expect(result.querySelector('a')?.textContent).toBe('reference');
+  expect(result.querySelector('script, style, iframe, svg, form, button, [id], [style], [class], [onclick], [href], [target], [autofocus]')).toBeNull();
+  expect(result.querySelectorAll('input')).toHaveLength(1);
+  expect(result.querySelector('input[disabled]:checked')).not.toBeNull();
+});
+
+test('routes document images through the bounded loader even when markup supplies a diagram class', async () => {
+  const load = vi.fn().mockRejectedValue(new Error('fixture image unavailable'));
+  const result = await buildPreview(
+    '<img class="preview-diagram" src="photo.png" alt="Local">' +
+    '<img class="preview-diagram" src="https://example.com/remote.png" alt="Remote">' +
+    '<img class="preview-diagram" src="../other.png" alt="Outside">' +
+    '<img class="preview-diagram" src="data:image/svg+xml,untrusted" alt="Data">' +
+    '<pre><code class="language-mermaid">flowchart LR\n A --> B</code></pre>',
+    load, signal(), diagrams,
+  );
+  expect(load.mock.calls).toEqual([['photo.png']]);
+  expect(result.querySelectorAll('img')).toHaveLength(1);
+  expect(result.querySelector('img.preview-diagram')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+  expect([...result.querySelectorAll('.image-placeholder')].map((node) => node.textContent)).toEqual(['Local', 'Remote', 'Outside', 'Data']);
+});

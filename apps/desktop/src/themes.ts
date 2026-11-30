@@ -1,9 +1,9 @@
 export const builtInThemes = [
-  { id: 'system', name: 'Follow system' },
-  { id: 'daylight', name: 'Daylight' },
-  { id: 'midnight', name: 'Midnight' },
-  { id: 'paper', name: 'Paper' },
-  { id: 'evergreen', name: 'Evergreen' },
+  { id: 'system', name: 'Follow system', appearance: null },
+  { id: 'daylight', name: 'Daylight', appearance: 'light' },
+  { id: 'midnight', name: 'Midnight', appearance: 'dark' },
+  { id: 'paper', name: 'Paper', appearance: 'light' },
+  { id: 'evergreen', name: 'Evergreen', appearance: 'dark' },
 ] as const;
 
 const tokens = ['background', 'surface', 'panel', 'hover', 'text', 'muted', 'border', 'accent', 'onAccent',

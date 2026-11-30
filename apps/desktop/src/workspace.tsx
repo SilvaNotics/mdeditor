@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronRight, FilePlus2, FileText, Folder as FolderIcon, FolderOpen, RefreshCw } from 'lucide-react';
+import { ChevronRight, FilePlus2, FileText, Folder as FolderIcon, FolderMinus, FolderOpen, RefreshCw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranslation } from './locale';
 
@@ -69,17 +69,20 @@ function Entries({ entries, parent, actions }: { entries: DirectoryEntry[]; pare
   })}</ul>;
 }
 
-export function FileTree({ folder, hidden, refresh, footer, onNew, onPick, onRefresh, ...actions }: TreeActions & {
+export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPick, onRefresh, onClose, ...actions }: TreeActions & {
   folder: Folder | null;
   hidden: boolean;
   refresh: number;
   footer: ReactNode;
+  resize: ReactNode;
   onNew: () => void;
   onPick: () => void;
   onRefresh: () => void;
+  onClose: () => void;
 }) {
   const t = useTranslation();
   return <aside id="file-sidebar" className="file-tree" aria-label={t('files')} hidden={hidden}>
+    {resize}
     <button className="workspace-picker" title={folder?.path ?? t('openFolder')} aria-label={folder ? t('changeFolder', { name: folder.name }) : t('openFolder')}
       disabled={actions.disabled} onClick={onPick}>
       <span className="workspace-icon"><FolderOpen size={17} aria-hidden="true" /></span>
@@ -93,6 +96,10 @@ export function FileTree({ folder, hidden, refresh, footer, onNew, onPick, onRef
       </button>
       {folder && <button className="icon-button" type="button" title={t('refreshFolder')} aria-label={t('refreshFolder')} disabled={actions.disabled} onClick={onRefresh}>
         <RefreshCw size={14} aria-hidden="true" />
+      </button>}
+      {folder && <button className="icon-button" type="button" title={t('closeFolder')} aria-label={t('closeFolder')}
+        disabled={actions.disabled} onClick={onClose}>
+        <FolderMinus size={15} aria-hidden="true" />
       </button>}
     </header>
     <div className="tree-scroll">{folder?.entries.length

@@ -15,6 +15,7 @@ export function supportedLanguage(raw: string): Language {
 const messages = {
   files: ['Files', '文件', 'ファイル', 'Fichiers', 'Dateien', 'Файлы'],
   openFolder: ['Open folder', '打开文件夹', 'フォルダーを開く', 'Ouvrir un dossier', 'Ordner öffnen', 'Открыть папку'],
+  closeFolder: ['Close folder', '关闭文件夹', 'フォルダーを閉じる', 'Fermer le dossier', 'Ordner schließen', 'Закрыть папку'],
   changeFolder: ['Change folder: {name}', '切换文件夹：{name}', 'フォルダーを変更: {name}', 'Changer de dossier : {name}', 'Ordner wechseln: {name}', 'Сменить папку: {name}'],
   refreshFolder: ['Refresh folder', '刷新文件夹', 'フォルダーを更新', 'Actualiser le dossier', 'Ordner aktualisieren', 'Обновить папку'],
   noFiles: ['No Markdown files', '没有 Markdown 文件', 'Markdown ファイルがありません', 'Aucun fichier Markdown', 'Keine Markdown-Dateien', 'Нет файлов Markdown'],
@@ -23,6 +24,8 @@ const messages = {
   startWriting: ['Start writing', '开始写作', '書き始める', 'Commencer à écrire', 'Jetzt schreiben', 'Начать писать'],
   openFile: ['Open file', '打开文件', 'ファイルを開く', 'Ouvrir un fichier', 'Datei öffnen', 'Открыть файл'],
   untitled: ['Untitled.md', '未命名.md', '無題.md', 'Sans titre.md', 'Unbenannt.md', 'Без названия.md'],
+  resizeFiles: ['Resize file sidebar', '调整文件侧栏宽度', 'ファイルサイドバーの幅を変更', 'Redimensionner le volet des fichiers', 'Dateileiste skalieren', 'Изменить ширину панели файлов'],
+  resizeOutline: ['Resize outline', '调整大纲宽度', 'アウトラインの幅を変更', 'Redimensionner le plan', 'Gliederung skalieren', 'Изменить ширину структуры'],
   fileSidebar: ['File sidebar', '文件侧栏', 'ファイルサイドバー', 'Volet des fichiers', 'Dateileiste', 'Панель файлов'],
   tabs: ['Open documents', '打开的文档', '開いている文書', 'Documents ouverts', 'Offene Dokumente', 'Открытые документы'],
   closeTab: ['Close {name}', '关闭 {name}', '{name} を閉じる', 'Fermer {name}', '{name} schließen', 'Закрыть {name}'],

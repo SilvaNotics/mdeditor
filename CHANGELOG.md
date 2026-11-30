@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.5
+
+- Match the native Windows title bar to the editor theme, style scrollbars, and let users resize sidebars and close the open folder.
+- Highlight supported fenced code languages in Live Preview and Reading.
+- Render supported inline and block HTML in previews with a restricted set of tags and attributes.
+- Use the WebView2 download bootstrapper for the Windows installer and enforce the 20 MB limit on installers and portable archives.
+- Update the icon in the Markdown preview example.
+
 ## v0.2.1
 
 - Build a portable archive and installer for Linux x86-64, Windows x86-64, macOS Apple Silicon, and macOS Intel. Publish all eight packages when a version tag passes CI.

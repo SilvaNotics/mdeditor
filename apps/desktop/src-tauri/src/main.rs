@@ -72,6 +72,12 @@ async fn pick_workspace(app: AppHandle) -> Result<Option<Folder>, String> {
 }
 
 #[tauri::command]
+fn close_workspace(workspace: State<'_, OpenWorkspace>) -> Result<(), String> {
+    *workspace.lock().map_err(|e| e.to_string())? = None;
+    Ok(())
+}
+
+#[tauri::command]
 async fn list_workspace(app: AppHandle, parts: Vec<String>) -> Result<Vec<DirectoryEntry>, String> {
     background(move || {
         app.state::<OpenWorkspace>()
@@ -205,6 +211,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_document,
             pick_workspace,
+            close_workspace,
             list_workspace,
             open_workspace_document,
             save_document,

@@ -80,13 +80,15 @@ Run the command for your host from `apps/desktop`. Build each macOS architecture
 | macOS | `npm run tauri build -- --bundles app,dmg --ci -- --locked` |
 | Windows | `npm run tauri build -- --bundles nsis --ci -- --locked` |
 
-From the repository root, run `python scripts/package.py --installer` with Python 3 to collect the installer and create a portable archive in `build/packages/`. Use `python3` if that is the Python 3 command on your system. Portable archives are limited to 20,000,000 bytes.
+From the repository root, run `python scripts/package.py --installer` with Python 3 to collect the installer and create a portable archive in `build/packages/`. Use `python3` if that is the Python 3 command on your system. Installers and portable archives are each limited to 20,000,000 bytes. The Windows installer uses the shared WebView2 runtime. If WebView2 is missing, setup downloads its bootstrapper.
 
 GitHub Actions runs tests on pull requests and pushes to `main`. Pushes to `main` and manual runs on `main` also upload both packages for each architecture to the workflow run. A `vMAJOR.MINOR.PATCH` tag matching the app version publishes all eight assets to GitHub Releases after all four builds pass. A successful push build on `main` also publishes if its commit has the matching version tag. To publish from an existing successful `main` push build, run **Build and release** on `main` with its `release_run_id`. The build commit must match the version tag.
 
 ## Markdown and file handling
 
-Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each Reading preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
+Live preview and Reading display inline and block HTML for document markup such as `<kbd>`, `<sup>`, `<details>`, and tables. The C core recognizes HTML in the Markdown source. Before display, the desktop preview filters the resulting markup to a list of supported elements and attributes. Scripts, embedded pages, custom CSS, and remote images are blocked. HTML images use the same local image rules as Markdown images. CLI HTML export escapes raw HTML from the source.
+
+Use `$...$` or `$$...$$` for equations and a fenced `mermaid` block for diagrams. Labeled code fences such as `c`, `cpp`, and `python` get syntax highlighting in Live preview and Reading. When a Markdown document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to 16 MiB each inside the document's directory. Each Reading preview requests at most 64 images and keeps up to 32 MiB of image file data. Remote images and unavailable files show their alternative text. Save As changes the base directory for images. Links in the embedded preview are shown as text.
 
 The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Use Ctrl/⌘+S to save, Ctrl/⌘+Shift+S to save as, Ctrl/⌘+O to open a file, Ctrl/⌘+Shift+O to open a folder, Ctrl/⌘+N to create a tab, and Ctrl/⌘+W to close it.
 
@@ -111,7 +113,7 @@ Put a theme in the `themes/` directory shown in Settings and select **Reload the
 
 ## Performance
 
-CodeMirror retains the document tree between edits. Reading mode serializes the document after a 200 ms debounce, with at most one active request and one pending request. Live preview decorates the Markdown syntax tree and renders rich blocks when visible. The C parser runs on a background thread. KaTeX loads when a document contains math. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview.
+CodeMirror retains the document tree between edits. Reading mode renders on entry, with at most one active request and one pending request. Live preview decorates the Markdown syntax tree and renders rich blocks when visible. The C parser runs on a background thread. KaTeX loads when a document contains math and ships only WOFF2 fonts. Highlight.js loads on demand for labeled code fences. Pele runs in a Web Worker and reuses results for diagram sources unchanged since the previous preview.
 
 Build the optional C benchmark in the same release directory configured above. It times UTF-8 validation, Markdown parsing, and HTML generation for a synthetic mixed Markdown document of about 1 MiB. It reports CPU time per render and throughput.
 
@@ -133,4 +135,4 @@ Run `build/release/mdeditor_bench` on a single-config build or `build/release/Re
 
 ## License
 
-MDEditor is licensed under [Apache-2.0](LICENSE). MD4C and Pele are MIT-licensed. Pele's distribution also includes the ISC notice for the Lucide zoom reset icon. KaTeX code is MIT-licensed and its bundled fonts use the SIL Open Font License 1.1. Desktop bundles include these notices and the collected dependency license files.
+MDEditor is licensed under [Apache-2.0](LICENSE). MD4C and Pele are MIT-licensed. Highlight.js is BSD-3-Clause licensed. Pele's distribution also includes the ISC notice for the Lucide zoom reset icon. KaTeX code is MIT-licensed and its bundled fonts use the SIL Open Font License 1.1. Desktop bundles include these notices and the collected dependency license files.

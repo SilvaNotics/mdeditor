@@ -2,7 +2,10 @@ import DOMPurify from 'dompurify';
 import type { RenderDiagrams } from './diagrams';
 
 const loadMath = () => import('./math');
+const loadHighlighter = () => import('./code-highlight');
 
+const MAX_HIGHLIGHT_BLOCK_LENGTH = 32_768;
+const MAX_HIGHLIGHT_TOTAL_LENGTH = 131_072;
 const MAX_IMAGE_REQUESTS = 64;
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
@@ -33,17 +36,51 @@ function addError(node: Element, error: unknown) {
   node.after(message);
 }
 
+// Document classes may select a code language, but cannot opt into app UI styles.
+DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
+  if (event.attrName === 'class') {
+    const language = node.nodeName === 'CODE' && event.attrValue.split(/\s+/)
+      .find((name) => /^language-[a-z0-9_+#.-]{1,48}$/i.test(name));
+    if (language) event.attrValue = language;
+    else event.keepAttr = false;
+  } else if (event.attrName === 'src' && node.nodeName !== 'IMG') {
+    event.keepAttr = false;
+  }
+});
+
 export async function buildPreview(html: string, load: LoadImage | null, signal: AbortSignal, renderDiagrams: RenderDiagrams) {
-  const fragment = DOMPurify.sanitize(html, {
+  signal.throwIfAborted();
+  // Template contents stay inert while the browser builds the document tree.
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const fragment = DOMPurify.sanitize(template.content, {
     RETURN_DOM_FRAGMENT: true,
     ALLOWED_TAGS: [
-      'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ol', 'ul', 'li',
-      'strong', 'em', 'del', 'pre', 'code', 'img', 'a', 'table', 'thead', 'tbody', 'tr',
+      'p', 'br', 'hr', 'wbr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ol', 'ul', 'li',
+      'strong', 'em', 'del', 'b', 'i', 'u', 's', 'small', 'sub', 'sup', 'mark', 'kbd', 'samp', 'var',
+      'abbr', 'cite', 'q', 'span', 'div', 'section', 'article', 'figure', 'figcaption', 'details', 'summary',
+      'dl', 'dt', 'dd', 'pre', 'code', 'img', 'a', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr',
       'th', 'td', 'input', 'x-equation',
     ],
-    ALLOWED_ATTR: ['alt', 'align', 'checked', 'class', 'disabled', 'src', 'start', 'title', 'type'],
+    ALLOWED_ATTR: ['alt', 'align', 'checked', 'class', 'colspan', 'open', 'rowspan', 'src', 'start', 'title', 'type'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
+  });
+
+  for (const input of fragment.querySelectorAll('input')) {
+    if (input.type === 'checkbox') input.disabled = true;
+    else input.remove();
+  }
+
+  // Capture only document images. Generated diagram images are added later.
+  const localImages = Array.from(fragment.querySelectorAll('img'), (original) => {
+    const source = imagePath(original.getAttribute('src') ?? '');
+    const alt = original.alt;
+    const placeholder = document.createElement('span');
+    placeholder.className = 'image-placeholder';
+    placeholder.textContent = alt || 'Image unavailable';
+    original.replaceWith(placeholder);
+    return { source, alt, placeholder };
   });
 
   const equations = fragment.querySelectorAll('x-equation');
@@ -62,7 +99,24 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     }
   }
 
-  const diagrams = [...fragment.querySelectorAll('pre > code.language-mermaid')];
+  const diagrams: Element[] = [];
+  let highlightBudget = MAX_HIGHLIGHT_TOTAL_LENGTH;
+  let highlighter: Awaited<ReturnType<typeof loadHighlighter>> | undefined;
+  for (const block of fragment.querySelectorAll('pre > code[class]')) {
+    const language = [...block.classList].find((name) => name.startsWith('language-'))?.slice(9).toLowerCase();
+    if (language === 'mermaid') {
+      diagrams.push(block);
+      continue;
+    }
+    const length = block.textContent?.length ?? 0;
+    if (!language || /^(?:text|txt|plain|plaintext)$/.test(language) || !length ||
+        length > MAX_HIGHLIGHT_BLOCK_LENGTH || length > highlightBudget) continue;
+    highlightBudget -= length;
+    highlighter ??= await loadHighlighter();
+    signal.throwIfAborted();
+    highlighter.highlightCode(block, language);
+  }
+
   if (diagrams.length) {
     const results = await renderDiagrams(diagrams.map((block) => block.textContent ?? ''), signal);
     diagrams.forEach((block, index) => {
@@ -81,18 +135,10 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     });
   }
 
-  // Replace original Markdown images before attaching the fragment to the page.
-  const localImages = [...fragment.querySelectorAll('img:not(.preview-diagram)')];
   let requests = 0;
   let bytesRemaining = MAX_IMAGE_BYTES;
-  for (const original of localImages) {
-    const source = imagePath(original.getAttribute('src') ?? '');
-    const alt = original.getAttribute('alt') ?? '';
-    const placeholder = document.createElement('span');
-    placeholder.className = 'image-placeholder';
-    placeholder.textContent = alt || 'Image unavailable';
-    original.replaceWith(placeholder);
-    if (!source || !load || signal.aborted || requests >= MAX_IMAGE_REQUESTS || !bytesRemaining) continue;
+  for (const { source, alt, placeholder } of localImages) {
+    if (!source || !load || !fragment.contains(placeholder) || signal.aborted || requests >= MAX_IMAGE_REQUESTS || !bytesRemaining) continue;
     ++requests;
     try {
       const bytes = await load(source.path);

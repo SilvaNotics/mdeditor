@@ -33,17 +33,21 @@ int main(void)
     CHECK(remove("invalid.md") == 0);
 
     const char markdown[] = "\xef\xbb\xbf# Title\n\n| A |\n| - |\n| B |\n\n"
-        "- [x] done\n\n~~gone~~ $x$\n\n$$\nx^2\n$$\n\n<script>x</script>\n\n"
+        "- [x] done\n\n~~gone~~ $x$ with <kbd>Ctrl</kbd>\n\n$$\nx^2\n$$\n\n"
+        "<details><summary>More</summary><p>Content</p></details>\n\n<script>x</script>\n\n"
         "```mermaid\nflowchart TD\n```\n";
     CHECK(mdeditor_render(markdown, sizeof markdown - 1, 1, &output) == MDEDITOR_OK);
     CHECK(strstr(output.data, "<h1>Title</h1>") && strstr(output.data, "<table>"));
     CHECK(strstr(output.data, "checkbox") && strstr(output.data, "<del>gone</del>"));
     CHECK(strstr(output.data, "<x-equation>x</x-equation>"));
     CHECK(strstr(output.data, "<x-equation type=\"display\">"));
-    CHECK(!strstr(output.data, "<script>") && strstr(output.data, "language-mermaid"));
+    CHECK(strstr(output.data, "<kbd>Ctrl</kbd>"));
+    CHECK(strstr(output.data, "<details><summary>More</summary><p>Content</p></details>"));
+    CHECK(strstr(output.data, "<script>x</script>") && strstr(output.data, "language-mermaid"));
     mdeditor_free(output.data);
     CHECK(mdeditor_render(markdown, sizeof markdown - 1, 0, &output) == MDEDITOR_OK);
     CHECK(strstr(output.data, "$x$") && !strstr(output.data, "<x-equation"));
+    CHECK(!strstr(output.data, "<script>") && !strstr(output.data, "<details>") && !strstr(output.data, "<kbd>"));
     mdeditor_free(output.data);
     CHECK(mdeditor_render("", 0, 0, &output) == MDEDITOR_OK && output.len == 0);
     mdeditor_free(output.data);

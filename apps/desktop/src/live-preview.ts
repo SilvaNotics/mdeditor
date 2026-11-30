@@ -1,6 +1,7 @@
 import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
+import type { SyntaxNode } from '@lezer/common';
 import { headingLevel } from './markdown-structure';
 
 export type RenderMarkup = (text: string, signal: AbortSignal) => Promise<DocumentFragment>;
@@ -30,7 +31,7 @@ class RichWidget extends WidgetType {
     container.textContent = this.source;
     container.title = 'Click to edit Markdown';
     container.addEventListener('mousedown', (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || (event.target instanceof Element && event.target.closest('summary'))) return;
       event.preventDefault();
       const position = view.posAtDOM(container);
       view.dispatch({ selection: EditorSelection.cursor(position), scrollIntoView: true });
@@ -44,7 +45,7 @@ class RichWidget extends WidgetType {
       const child = content.firstElementChild;
       if (!this.block && content.childElementCount === 1 && child?.tagName === 'P') {
         container.replaceChildren(...Array.from(child.childNodes));
-      } else if (content.childNodes.length) {
+      } else {
         container.replaceChildren(content);
       }
       view.requestMeasure();
@@ -61,7 +62,18 @@ const inlineStyles: Record<string, string> = {
   Link: 'link', Autolink: 'link', URL: 'link',
 };
 const inlineMarks = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'QuoteMark', 'EscapeMark']);
-const blockWidgets = new Set(['Table', 'FencedCode', 'CodeBlock', 'HorizontalRule']);
+const blockWidgets = new Set(['Table', 'FencedCode', 'CodeBlock', 'HorizontalRule', 'HTMLBlock', 'CommentBlock']);
+const inlineHtml = new Set(['HTMLTag', 'Comment', 'ProcessingInstruction']);
+
+function hasInlineHtml(node: SyntaxNode) {
+  let found = false;
+  node.cursor().iterate((child) => {
+    if (found) return false;
+    found = inlineHtml.has(child.name);
+    if (found) return false;
+  });
+  return found;
+}
 
 export function liveDecorations(state: EditorState, render: RenderMarkup): DecorationSet {
   const decorations: Range<Decoration>[] = [];
@@ -102,6 +114,16 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
       return false;
     }
     const heading = headingLevel(name);
+    if (!active && (heading || name === 'Paragraph') && hasInlineHtml(node)) {
+      if (fullLines && node.parent?.type.isTop && (heading || first.number !== last.number)) {
+        rich(first.from, to, true);
+        return false;
+      }
+      if (!heading && first.number === last.number) {
+        rich(from, to, false);
+        return false;
+      }
+    }
     if (heading) {
       const underline = name.startsWith('Setext');
       for (let n = first.number; n <= last.number - Number(underline); n++) {

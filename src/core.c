@@ -74,9 +74,7 @@ int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *
 
     buffer_builder buffer = { .limit = MDEDITOR_MAX_HTML_BYTES };
     mdeditor_append(&buffer, "", 0);
-    unsigned flags = MD_DIALECT_GITHUB | MD_FLAG_NOHTML;
-    if (preview)
-        flags |= MD_FLAG_LATEXMATHSPANS;
+    unsigned flags = MD_DIALECT_GITHUB | (preview ? MD_FLAG_LATEXMATHSPANS : MD_FLAG_NOHTML);
     if (buffer.status == MDEDITOR_OK &&
         md_html(data, (MD_SIZE)len, append_html, &buffer, flags, MD_HTML_FLAG_SKIP_UTF8_BOM) != 0 &&
         buffer.status == MDEDITOR_OK)

@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { Palette, RotateCw, X } from 'lucide-react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { languages, supportedLanguage, translate, useTranslation, type Language } from './locale';
 import { obsidianTokens, type ObsidianTheme } from './obsidian-theme';
 import { builtInThemes, parseTheme, type Theme, type ThemeFile } from './themes';
@@ -63,11 +64,20 @@ export function useSettings() {
     document.documentElement.lang = preferences.language === 'zh' ? 'zh-CN' : preferences.language;
   }, [preferences.language]);
 
+  const theme = custom.find(({ id }) => id === preferences.theme);
+  const imported = obsidian.find(({ id }) => id === preferences.theme);
+  const nativeTheme = theme?.appearance ?? builtInThemes.find(({ id }) => id === preferences.theme)?.appearance ?? null;
+
+  useEffect(() => {
+    if (!isTauri() || !navigator.platform.startsWith('Win')) return;
+    void getCurrentWindow().setTheme(nativeTheme).catch((error) => {
+      setErrors((previous) => [...previous, String(error)]);
+    });
+  }, [nativeTheme]);
+
   useEffect(() => {
     const root = document.documentElement;
-    const theme = custom.find(({ id }) => id === preferences.theme);
-    const imported = obsidian.find(({ id }) => id === preferences.theme);
-    const mode = theme ? theme.appearance : systemDark ? 'dark' : 'light';
+    const mode = nativeTheme ?? (systemDark ? 'dark' : 'light');
     root.dataset.theme = theme || imported || preferences.theme === 'system'
       ? (mode === 'dark' ? 'midnight' : 'daylight') : preferences.theme;
     const overrides: Record<string, string> = {};
@@ -80,7 +90,7 @@ export function useSettings() {
     }
     for (const [name, value] of Object.entries(overrides)) root.style.setProperty(name, value);
     return () => { for (const name of Object.keys(overrides)) root.style.removeProperty(name); };
-  }, [preferences.theme, custom, obsidian, systemDark]);
+  }, [preferences.theme, theme, imported, nativeTheme, systemDark]);
 
   async function update(change: Partial<Settings>) {
     const next = { ...preferences, ...change };

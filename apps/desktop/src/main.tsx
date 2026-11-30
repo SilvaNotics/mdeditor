@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileText, FolderOpen, ListTree, NotebookPen, PanelLeft, PenLine, Plus, Save, Settings2, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileText, FolderMinus, FolderOpen, ListTree, NotebookPen, PanelLeft, PenLine, Plus, Save, Settings2, X } from 'lucide-react';
 import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
@@ -18,13 +18,16 @@ import { SettingsDialog, useSettings, type SettingsState } from './settings';
 import { languageContext, localError, useTranslation } from './locale';
 import { editItems, editorLanguage, editorPhrases } from './editing-actions';
 import { Menu } from './menu';
+import { panelLimit, SidebarResize } from './sidebar-resize';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
-type Action = 'new' | 'open' | 'folder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
+type Action = 'new' | 'open' | 'folder' | 'closeFolder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
 
 type Mode = 'live' | 'source' | 'reading';
 const modes = { live: PenLine, source: CodeXml, reading: BookOpen } as const;
+const headingSelector = 'h1,h2,h3,h4,h5,h6';
+type ReadingHeading = { element: HTMLHeadingElement; level: number; label: string };
 
 let nextTab = 0;
 class Tab {
@@ -96,7 +99,16 @@ function App({ settings }: { settings: SettingsState }) {
   const [promptTab, setPromptTab] = useState<Tab | null>(null);
   const [showFiles, setShowFiles] = useState(() => !window.matchMedia('(max-width: 640px)').matches);
   const [showOutline, setShowOutline] = useState(() => !window.matchMedia('(max-width: 900px)').matches);
+  const [viewport, setViewport] = useState(() => window.innerWidth);
+  const [filesWidth, setFilesWidth] = useState<number>();
+  const [outlineWidth, setOutlineWidth] = useState<number>();
+  const dockFiles = showFiles && viewport > 640;
+  const dockOutline = showOutline && viewport > 900;
+  const limit = panelLimit(viewport, dockFiles && dockOutline);
+  const dockedFilesWidth = Math.min(limit, filesWidth ?? Math.round(Math.max(192, Math.min(256, viewport * 0.19))));
+  const dockedOutlineWidth = Math.min(limit, outlineWidth ?? Math.round(Math.max(160, Math.min(224, viewport * 0.16))));
   const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
+  const [readingHeadings, setReadingHeadings] = useState<ReadingHeading[]>([]);
   const reading = active.mode === 'reading';
   const position = active.state.selection.main.head;
   const document = active.state.doc;
@@ -104,10 +116,18 @@ function App({ settings }: { settings: SettingsState }) {
   const fileId = active.file?.id;
   const welcome = active.welcome && !reading;
   const activeParts = active.file && folder ? workspaceParts(folder.path, active.file.path) : null;
-  const headings = outline?.tab === active ? outline.headings : [];
-  const currentHeading = headings.find((heading, index) => heading.from <= position && (headings[index + 1]?.from ?? Infinity) > position);
+  const sourceHeadings = outline?.tab === active ? outline.headings : [];
+  const headings = reading ? readingHeadings : sourceHeadings;
+  const currentHeading = !reading && sourceHeadings.find((heading, index) =>
+    heading.from <= position && (sourceHeadings[index + 1]?.from ?? Infinity) > position);
   const saveStatus = t(active.autosave.writing ? 'saving' : active.autosave.error ? 'saveFailed'
     : active.dirty ? (active.file ? 'savePending' : 'unsavedDraft') : active.file ? 'saved' : 'newNote');
+
+  useEffect(() => {
+    const resize = () => setViewport(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
 
   useLayoutEffect(() => {
     if (reading || !editorHost.current) return;
@@ -149,13 +169,14 @@ function App({ settings }: { settings: SettingsState }) {
   }, [active, language, reading]);
 
   useEffect(() => {
-    if (!showOutline) return;
+    if (reading || !showOutline) return;
     const timer = window.setTimeout(() => setOutline({ tab: active, headings: collectHeadings(document) }), 120);
     return () => window.clearTimeout(timer);
-  }, [active, document, showOutline]);
+  }, [active, document, reading, showOutline]);
 
   useLayoutEffect(() => {
     previewHost.current?.replaceChildren();
+    setReadingHeadings([]);
     setPreviewError('');
   }, [active, fileId, reading]);
 
@@ -167,7 +188,7 @@ function App({ settings }: { settings: SettingsState }) {
       previewHost.current?.replaceChildren();
       return () => controller.abort();
     }
-    const timeout = window.setTimeout(() => previewQueue.enqueue(async () => {
+    previewQueue.enqueue(async () => {
       if (signal.aborted) return;
       try {
         const html = await invoke<string>('render_markdown', { text: document.toString() });
@@ -175,22 +196,22 @@ function App({ settings }: { settings: SettingsState }) {
         const fragment = await buildPreview(html, imageLoader(fileId), signal, renderDiagrams);
         if (!signal.aborted) {
           setPreviewError('');
+          setReadingHeadings(Array.from(fragment.querySelectorAll<HTMLHeadingElement>(headingSelector), (element) => ({
+            element, level: Number(element.tagName.slice(1)), label: (element.textContent ?? '').replace(/\s+/g, ' ').trim(),
+          })));
           previewHost.current?.replaceChildren(fragment);
           if (previewHost.current?.parentElement) previewHost.current.parentElement.scrollTop = active.readingScrollTop;
         }
       } catch (error) {
         if (!signal.aborted) setPreviewError(String(error));
       }
-    }), 200);
-    return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
+    });
+    return () => controller.abort();
   }, [document, fileId, active, reading, previewQueue, renderDiagrams]);
 
-  function jump(heading: Heading, index: number) {
-    if (reading) {
-      previewHost.current?.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({ block: 'start' });
+  function jump(heading: Heading | ReadingHeading) {
+    if ('element' in heading) {
+      heading.element.scrollIntoView({ block: 'start' });
       return;
     }
     const view = editor.current;
@@ -249,6 +270,9 @@ function App({ settings }: { settings: SettingsState }) {
       } else if (action === 'folder') {
         const result = await invoke<Folder | null>('pick_workspace');
         if (result) { setFolder(result); setShowFiles(true); bumpRefresh(); }
+      } else if (action === 'closeFolder' && folder) {
+        await invoke('close_workspace');
+        setFolder(null);
       } else if (action === 'refresh' && folder) {
         setFolder({ ...folder, entries: await invoke<Folder['entries']>('list_workspace', { parts: [] }) });
         bumpRefresh();
@@ -312,10 +336,15 @@ function App({ settings }: { settings: SettingsState }) {
     };
   }, []);
 
-  return <div className="app" data-files={showFiles} data-outline={showOutline}>
+  return <div className="app" data-files={showFiles} data-outline={showOutline} style={{
+    '--files-width': `${dockedFilesWidth}px`, '--outline-width': `${dockedOutlineWidth}px`,
+  } as CSSProperties}>
     <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
       onPick={() => void perform('folder')} onNew={() => void perform('new')}
-      onRefresh={() => void perform('refresh')} onOpen={(parts) => {
+      onClose={() => void perform('closeFolder')} onRefresh={() => void perform('refresh')}
+      resize={dockFiles && <SidebarResize side="left" label={t('resizeFiles')} controls="file-sidebar"
+        width={dockedFilesWidth} limit={limit} onResize={setFilesWidth} />}
+      onOpen={(parts) => {
         if (window.matchMedia('(max-width: 640px)').matches) setShowFiles(false);
         void perform(parts);
       }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => settingsDialog.current?.showModal()}>
@@ -345,11 +374,11 @@ function App({ settings }: { settings: SettingsState }) {
           {(close) => <div className="menu-panel command-list" aria-label={t('fileMenu')}>
             {([
               ['new', FilePlus2, 'newNote', 'N'], ['open', FileText, 'openFile', 'O'], ['folder', FolderOpen, 'openFolder', '⇧ O'],
-              ['save', Save, 'save', 'S'], ['saveAs', Save, 'saveAs', '⇧ S'],
-            ] as const).map(([action, Icon, label, shortcut]) => <button type="button" key={action} disabled={working}
+              ['closeFolder', FolderMinus, 'closeFolder', ''], ['save', Save, 'save', 'S'], ['saveAs', Save, 'saveAs', '⇧ S'],
+            ] as const).map(([action, Icon, label, shortcut]) => <button type="button" key={action} disabled={working || (action === 'closeFolder' && !folder)}
               onClick={() => { close(); void perform(action); }}>
               <Icon size={15} aria-hidden="true" />{t(label)}{['open', 'folder'].includes(action) ? '…' : ''}
-              <kbd>{shortcutLabel(shortcut)}</kbd>
+              {shortcut && <kbd>{shortcutLabel(shortcut)}</kbd>}
             </button>)}
             <hr />
             <button type="button" disabled={working} onClick={() => { close(); settingsDialog.current?.showModal(); }}>
@@ -419,17 +448,19 @@ function App({ settings }: { settings: SettingsState }) {
           </div>
         </div>
       </section>
-      {showOutline && <aside className="outline" aria-label={t('outline')}>
+      {showOutline && <aside id="outline-sidebar" className="outline" aria-label={t('outline')}>
+        {dockOutline && <SidebarResize side="right" label={t('resizeOutline')} controls="outline-sidebar"
+          width={dockedOutlineWidth} limit={limit} onResize={setOutlineWidth} />}
         <header className="sidebar-header"><ListTree size={15} aria-hidden="true" /><h2>{t('outline')}</h2>
           <button className="icon-button" type="button" title={t('hideOutline')} aria-label={t('hideOutline')}
             onClick={() => setShowOutline(false)}><X size={14} aria-hidden="true" /></button>
         </header>
         <div className="tree-scroll">{headings.length ? <ul className="tree-list">
-          {headings.map((heading, index) => <li key={heading.from}>
+          {headings.map((heading, index) => <li key={'from' in heading ? heading.from : index}>
             <button className="tree-item outline-item" disabled={working} aria-current={!reading && currentHeading === heading ? 'location' : undefined}
               style={{ paddingInlineStart: `${0.65 + (heading.level - 1) * 0.55}rem` }}
               aria-label={t('outlineHeading', { level: heading.level, name: heading.label || t('untitledHeading') })}
-              title={heading.label} onClick={() => jump(heading, index)}>{heading.label || t('untitledHeading')}</button>
+              title={heading.label} onClick={() => jump(heading)}>{heading.label || t('untitledHeading')}</button>
           </li>)}
         </ul> : <p className="tree-hint">{t('noHeadings')}</p>}</div>
       </aside>}

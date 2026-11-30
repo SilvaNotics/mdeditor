@@ -32,6 +32,8 @@ enum {
  * A failed read or render leaves the output buffer empty. */
 int mdeditor_read_file(const char *path, mdeditor_buffer *out);
 int mdeditor_write_file(const char *path, const char *data, size_t len);
+/* Preview output can contain untrusted raw HTML and must be sanitized before display.
+ * With preview set to zero, source HTML is escaped. */
 int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *out);
 const char *mdeditor_error(int status);
 void mdeditor_free(void *data);

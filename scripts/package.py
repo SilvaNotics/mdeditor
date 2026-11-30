@@ -80,11 +80,11 @@ def package(include_installer: bool):
         else:
             raise SystemExit(f'Unsupported release platform: {sys.platform}')
 
-        size = archive.stat().st_size
-        if size > MAX_BYTES:
-            raise SystemExit(f'{archive.name} is {size:,} bytes. The limit is {MAX_BYTES:,} bytes.')
+        for artifact in (archive, installer):
+            if artifact is not None and (size := artifact.stat().st_size) > MAX_BYTES:
+                raise SystemExit(f'{artifact.name} is {size:,} bytes. The limit is {MAX_BYTES:,} bytes.')
         archive.replace(output / archive.name)
-        print(f'{output / archive.name}: {size:,} bytes')
+        print(f'{output / archive.name}: {(output / archive.name).stat().st_size:,} bytes')
         if installer:
             destination = output / f'{name}-installer{installer.suffix}'
             shutil.copyfile(installer, destination)

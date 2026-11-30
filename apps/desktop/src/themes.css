@@ -1,5 +1,8 @@
 :root {
   color-scheme: light;
+  --syntax-keyword: #7a308f;
+  --syntax-string: #28613b;
+  --syntax-value: #915010;
   --background: #f6f8fb;
   --surface: #ffffff;
   --panel: #eef2f8;
@@ -17,6 +20,9 @@
 }
 :root[data-theme="midnight"] {
   color-scheme: dark;
+  --syntax-keyword: #d5a6f2;
+  --syntax-string: #a6d9a1;
+  --syntax-value: #fac182;
   --background: #161b25;
   --surface: #1c2330;
   --panel: #232d3e;
@@ -50,6 +56,9 @@
 }
 :root[data-theme="evergreen"] {
   color-scheme: dark;
+  --syntax-keyword: #d5a6f2;
+  --syntax-string: #a6d9a1;
+  --syntax-value: #fac182;
   --background: #14221f;
   --surface: #1b2c28;
   --panel: #223832;
