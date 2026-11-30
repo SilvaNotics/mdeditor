@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from 'vitest';
 import { render } from 'pele';
-import { MAX_PREVIEW_HTML_LENGTH, PREVIEW_TOO_LARGE, buildPreview } from './preview';
+import { MAX_PREVIEW_HTML_LENGTH, PREVIEW_TOO_LARGE, buildPreview, linkTarget } from './preview';
+import { themedDiagram } from './diagram-theme';
 import { messages } from './locale';
 import type { RenderDiagrams } from './diagrams';
 
@@ -35,11 +36,47 @@ test('keeps failed content readable and limits preview image requests to relativ
     load, signal(), diagrams,
   );
   expect(load.mock.calls).toEqual([['child/a b.png']]);
-  expect(result.querySelectorAll('img')).toHaveLength(0);
-  expect(result.querySelector('script, [href]')).toBeNull();
-  for (const text of ['Remote', 'Outside', 'Local', 'SVG', '\\invalidCommand', 'invalid']) {
+  expect([...result.querySelectorAll('img')].map((image) => image.getAttribute('src')))
+    .toEqual(['https://example.com/a.png']);
+  expect(result.querySelector('script, [href], [data-href]')).toBeNull();
+  for (const text of ['Outside', 'Local', 'SVG', '\\invalidCommand', 'invalid']) {
     expect(result.textContent).toContain(text);
   }
+});
+
+test('loads images by absolute path and by https URL', async () => {
+  const loaded: string[] = [];
+  const png = new TextEncoder().encode('\x89PNG\r\n\x1a\n');
+  const result = await buildPreview(
+    '<img src="E:\\Photos\\Background\\background_image.png" alt="wall">' +
+    '<img src="/home/me/plot.gif" alt="plot">' +
+    '<img src="https://cdn.example.com/a.png" alt="remote">',
+    async (path) => {
+      loaded.push(path);
+      return png.slice().buffer;
+    },
+    signal(), diagrams,
+  );
+  expect(loaded).toEqual(['E:/Photos/Background/background_image.png', '/home/me/plot.gif']);
+  const images = [...result.querySelectorAll('img')];
+  expect(images.map((image) => image.getAttribute('src')))
+    .toContain('https://cdn.example.com/a.png');
+  expect(result.querySelectorAll('span.image-placeholder')).toHaveLength(0);
+});
+
+test('exposes links without letting the webview navigate', async () => {
+  const result = await buildPreview(
+    '<p><a href="https://www.bilibili.com">bilibili</a> <a href="javascript:alert(1)">unsafe</a></p>',
+    null, signal(), diagrams,
+  );
+  const [link, unsafe] = result.querySelectorAll('a');
+  expect(link?.getAttribute('data-href')).toBe('https://www.bilibili.com');
+  expect(link?.getAttribute('href')).toBeNull();
+  expect(link?.getAttribute('role')).toBe('link');
+  expect(unsafe?.hasAttribute('data-href')).toBe(false);
+  expect(linkTarget('mailto:someone@example.com')).toBe('mailto:someone@example.com');
+  expect(linkTarget('file:///etc/passwd')).toBeNull();
+  expect(linkTarget('javascript:alert(1)')).toBeNull();
 });
 
 
@@ -67,6 +104,24 @@ test('bounds the number and total bytes of local images loaded by a preview', as
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test('bakes the theme into generated diagrams so their colors never depend on page CSS', async () => {
+  const tokens: Record<string, string> = {
+    '--panel': '#232d3e', '--text': '#e8edf6', '--muted': '#b0bed2', '--surface': '#1c2330',
+    '--background': '#161b25', '--border': '#374860', '--accent': '#9bb6ff', '--error': '#ffb7a0',
+  };
+  const themed: RenderDiagrams = async (sources) => sources.map((source) => ({
+    svg: themedDiagram(render(source, { links: false, images: false }).svg, (token) => tokens[token] ?? ''),
+  }));
+  const result = await buildPreview(
+    '<pre><code class="language-mermaid">flowchart LR\n A-->B</code></pre>',
+    null, signal(), themed,
+  );
+  const src = result.querySelector('img.preview-diagram')?.getAttribute('src') ?? '';
+  expect(src).toContain('--pele-bg%3A%23232d3e');
+  expect(src).toContain('--pele-fg%3A%23e8edf6');
+  expect(src).not.toContain('#');
 });
 
 test('highlights labeled C and C++ fences without interpreting their contents as HTML', async () => {
@@ -118,9 +173,10 @@ test('routes document images through the bounded loader even when markup supplie
     load, signal(), diagrams,
   );
   expect(load.mock.calls).toEqual([['photo.png']]);
-  expect(result.querySelectorAll('img')).toHaveLength(1);
+  expect([...result.querySelectorAll('img')].map((image) => image.getAttribute('src')))
+    .toContain('https://example.com/remote.png');
   expect(result.querySelector('img.preview-diagram')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
-  expect([...result.querySelectorAll('.image-placeholder')].map((node) => node.textContent)).toEqual(['Local', 'Remote', 'Outside', 'Data']);
+  expect([...result.querySelectorAll('.image-placeholder')].map((node) => node.textContent)).toEqual(['Local', 'Outside', 'Data']);
 });
 
 test('rejects markup over the preview budget before parsing it', async () => {

@@ -1,10 +1,19 @@
+import { currentTheme, themedDiagram } from './diagram-theme';
+
 export type DiagramResult = { svg: string } | { error: string };
 export type RenderDiagrams = (sources: string[], signal: AbortSignal) => Promise<DiagramResult[]>;
 
-// Reuse the diagrams from the last successful preview if prose alone changed.
+// Reuse the diagrams from the last successful preview if prose alone changed, but never across a
+// theme change: the colors are baked into the SVG.
 export function createDiagramRenderer(): RenderDiagrams {
   let previous = new Map<string, DiagramResult>();
+  let cachedTheme = '';
   return async (sources, signal) => {
+    const theme = currentTheme();
+    if (theme !== cachedTheme) {
+      previous = new Map();
+      cachedTheme = theme;
+    }
     const missing = [...new Set(sources)].filter((source) => !previous.has(source));
     const results = missing.length ? await inWorker(missing, signal) : [];
     const fresh = new Map(missing.map((source, index) => [source, results[index]!]));
@@ -38,7 +47,7 @@ function inWorker(sources: string[], signal: AbortSignal): Promise<DiagramResult
     signal.addEventListener('abort', abort, { once: true });
     worker.onmessage = (event: MessageEvent<DiagramResult[]>) => {
       cleanup();
-      resolve(event.data);
+      resolve(event.data.map((result) => ('svg' in result ? { svg: themedDiagram(result.svg) } : result)));
     };
     worker.onerror = () => fail('Mermaid renderer could not start');
     worker.postMessage(sources);

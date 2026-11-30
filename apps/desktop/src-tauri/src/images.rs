@@ -1,25 +1,49 @@
 use cap_std::fs::{Dir, OpenOptions};
-use std::{io::Read, path::Path};
+use std::{fs::File, io::Read, path::Path};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
+const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
-pub fn read(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
+/// Reads a raster image referenced by a document.
+///
+/// Relative paths stay inside the document directory. Notes written elsewhere often point at
+/// absolute paths ("E:\Pictures\plot.png" or "/home/me/plot.png"), so those are read directly;
+/// the file still has to be a regular raster file within the size limit, and network shares and
+/// Windows device namespaces are refused because opening them can block or leave the machine.
+pub fn read(directory: &Dir, source: &str) -> Result<Vec<u8>, String> {
+    if source.is_empty() || source.chars().any(char::is_control) {
+        return Err("Unsupported image path".into());
+    }
+    let path = Path::new(source);
+    if path.is_absolute() {
+        read_absolute(path)
+    } else {
+        read_inside(directory, source)
+    }
+}
+
+fn extension(path: &Path) -> Result<String, String> {
+    let extension = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if EXTENSIONS.contains(&extension.as_str()) {
+        Ok(extension)
+    } else {
+        Err("Unsupported image format".into())
+    }
+}
+
+fn read_inside(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
     if relative.contains(['\\', ':'])
-        || relative.chars().any(char::is_control)
         || relative.split('/').any(|part| {
             part.is_empty() || part == ".." || (part != "." && part.ends_with(['.', ' ']))
         })
     {
         return Err("Expected an image path inside the document directory".into());
     }
-    let extension = Path::new(relative)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if !matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
-        return Err("Unsupported image format".into());
-    }
+    let extension = extension(Path::new(relative))?;
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -31,14 +55,35 @@ pub fn read(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
         .open_with(relative, &options)
         .map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
-    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+    if !metadata.is_file() {
+        return Err("Expected an image file no larger than 16 MiB".into());
+    }
+    collect(file, metadata.len(), &extension)
+}
+
+fn read_absolute(path: &Path) -> Result<Vec<u8>, String> {
+    let text = path.to_string_lossy().replace('\\', "/");
+    if text.starts_with("//") {
+        return Err("Network shares are not supported for images".into());
+    }
+    let extension = extension(path)?;
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    if !metadata.is_file() {
+        return Err("Expected an image file no larger than 16 MiB".into());
+    }
+    collect(file, metadata.len(), &extension)
+}
+
+fn collect(file: impl Read, length: u64, extension: &str) -> Result<Vec<u8>, String> {
+    if length > MAX_BYTES {
         return Err("Expected an image file no larger than 16 MiB".into());
     }
     let mut bytes = Vec::new();
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES || !matches_signature(&extension, &bytes) {
+    if bytes.len() as u64 > MAX_BYTES || !matches_signature(extension, &bytes) {
         return Err("Invalid or oversized image".into());
     }
     Ok(bytes)
@@ -61,7 +106,7 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     #[test]
-    fn restricts_images_to_the_selected_directory() {
+    fn restricts_relative_images_to_the_selected_directory() {
         let root = std::env::temp_dir().join(format!("mdeditor-image-test-{}", std::process::id()));
         let docs = root.join("docs");
         fs::create_dir_all(docs.join("images")).unwrap();
@@ -77,7 +122,30 @@ mod tests {
             "escape.png",
             "https://example.com/a.png",
             "invalid.png",
-            "/outside.png",
+            "images",
+        ] {
+            assert!(read(&dir, path).is_err(), "accepted {path}");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reads_absolute_images_but_not_directories_or_scripts() {
+        let root = std::env::temp_dir().join(format!(
+            "mdeditor-absolute-image-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let png = b"\x89PNG\r\n\x1a\n";
+        let image = root.join("plot.png");
+        fs::write(&image, png).unwrap();
+        fs::write(root.join("page.svg"), b"<svg></svg>").unwrap();
+        let dir = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+        assert_eq!(read(&dir, image.to_str().unwrap()).unwrap(), png);
+        for path in [
+            root.to_str().unwrap(),
+            root.join("page.svg").to_str().unwrap(),
+            root.join("missing.png").to_str().unwrap(),
         ] {
             assert!(read(&dir, path).is_err(), "accepted {path}");
         }

@@ -21,18 +21,51 @@ const imageMime: Record<string, string> = {
 
 type LoadImage = (path: string) => Promise<ArrayBuffer>;
 
-function imagePath(source: string) {
+type ImageSource = { kind: 'local'; path: string; mime: string } | { kind: 'remote'; url: string };
+
+function mimeOf(value: string) {
+  const extension = (value.split(/[?#]/)[0] ?? '').match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
+  return extension ? imageMime[extension] ?? null : null;
+}
+
+// Notes reference images as relative paths, as absolute paths, or by URL. Remote images are only
+// fetched over https so a plain-text document cannot downgrade the session.
+function imageSource(source: string): ImageSource | null {
+  const raw = source.trim();
+  if (!raw || /[\u0000-\u001f\u007f]/u.test(raw)) return null;
+  if (/^https:\/\//i.test(raw)) {
+    return mimeOf(raw) ? { kind: 'remote', url: raw } : null;
+  }
+  let decoded: string;
   try {
-    const path = decodeURIComponent(source);
-    if (/[\\:\u0000-\u001f\u007f]/u.test(path) || path.split('/').some((part) => !part || part === '..')) {
-      return null;
-    }
-    const extension = path.match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
-    const mime = extension && imageMime[extension];
-    return mime ? { path, mime } : null;
+    decoded = decodeURIComponent(raw);
   } catch {
     return null;
   }
+  const path = decoded.replace(/\\/g, '/');
+  const mime = mimeOf(path);
+  if (!mime) return null;
+  const absolute = path.startsWith('/') || /^[a-z]:\//i.test(path);
+  if (!absolute) {
+    if (path.includes(':') || path.split('/').some((part) => !part || part === '..')) return null;
+  } else if (path.startsWith('//')) {
+    // Network shares are refused by the backend as well.
+    return null;
+  }
+  return { kind: 'local', path, mime };
+}
+
+/** The URL behind a preview link, or null when the scheme is not allowed. */
+export function linkTarget(value: string | null | undefined): string | null {
+  const url = value?.trim() ?? '';
+  if (url.length > 2048 || /[\u0000-\u001f\u007f]/u.test(url)) return null;
+  return /^(?:https?:\/\/|mailto:)/i.test(url) ? url : null;
+}
+
+/** The link a click landed on, so the app can open it outside the webview. */
+export function linkAt(target: EventTarget | null): string | null {
+  const element = target instanceof Element ? target.closest('a[data-href]') : null;
+  return linkTarget(element?.getAttribute('data-href'));
 }
 
 function addError(node: Element, error: unknown) {
@@ -51,6 +84,10 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
     else event.keepAttr = false;
   } else if (event.attrName === 'src' && node.nodeName !== 'IMG') {
     event.keepAttr = false;
+  } else if (event.attrName === 'src' && node.nodeName === 'IMG') {
+    // A Windows path such as C:\pictures\a.png reads as an unknown `c:` scheme, so the
+    // sanitizer would drop it. Encode the colon; `imageSource` decodes it again.
+    event.attrValue = event.attrValue.replace(/^([a-zA-Z]):(?=[\\/])/, '$1%3A');
   }
 });
 
@@ -70,7 +107,7 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
       'dl', 'dt', 'dd', 'pre', 'code', 'img', 'a', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr',
       'th', 'td', 'input', 'x-equation',
     ],
-    ALLOWED_ATTR: ['alt', 'align', 'checked', 'class', 'colspan', 'open', 'rowspan', 'src', 'start', 'title', 'type'],
+    ALLOWED_ATTR: ['align', 'alt', 'checked', 'class', 'colspan', 'href', 'open', 'rowspan', 'src', 'start', 'title', 'type'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
@@ -80,9 +117,21 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     else input.remove();
   }
 
+  // Links stay links, but the href is parked in data-href so the webview never navigates: the app
+  // opens the address in the system browser instead (see linkAt).
+  for (const anchor of fragment.querySelectorAll('a[href]')) {
+    const target = linkTarget(anchor.getAttribute('href'));
+    anchor.removeAttribute('href');
+    if (!target) continue;
+    anchor.setAttribute('data-href', target);
+    anchor.setAttribute('role', 'link');
+    anchor.setAttribute('tabindex', '0');
+    anchor.setAttribute('title', target);
+  }
+
   // Capture only document images. Generated diagram images are added later.
-  const localImages = Array.from(fragment.querySelectorAll('img'), (original) => {
-    const source = imagePath(original.getAttribute('src') ?? '');
+  const images = Array.from(fragment.querySelectorAll('img'), (original) => {
+    const source = imageSource(original.getAttribute('src') ?? '');
     const alt = original.alt;
     const placeholder = document.createElement('span');
     placeholder.className = 'image-placeholder';
@@ -145,9 +194,21 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
 
   let requests = 0;
   let bytesRemaining = MAX_IMAGE_BYTES;
-  for (const { source, alt, placeholder } of localImages) {
-    if (!source || !load || !fragment.contains(placeholder) || signal.aborted || requests >= MAX_IMAGE_REQUESTS || !bytesRemaining) continue;
+  for (const { source, alt, placeholder } of images) {
+    if (!source || !fragment.contains(placeholder) || signal.aborted || requests >= MAX_IMAGE_REQUESTS) continue;
     ++requests;
+    if (source.kind === 'remote') {
+      // The webview fetches it under the document CSP; nothing from the host page is executed.
+      const image = document.createElement('img');
+      image.alt = alt;
+      image.loading = 'lazy';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => image.replaceWith(placeholder), { once: true });
+      image.src = source.url;
+      placeholder.replaceWith(image);
+      continue;
+    }
+    if (!load || !bytesRemaining) continue;
     try {
       const bytes = await load(source.path);
       if (signal.aborted || bytes.byteLength > bytesRemaining) continue;

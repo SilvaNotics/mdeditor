@@ -187,6 +187,38 @@ async fn read_preview_image(
     .await
 }
 
+/// Opens a link from a document in the system browser.
+///
+/// The preview never navigates the webview, so the scheme is checked here rather than relying on
+/// the sanitizer alone: `file:` and custom schemes would hand the OS an arbitrary handler.
+fn openable(url: &str) -> bool {
+    let url = url.trim();
+    let scheme = url
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase())
+        .unwrap_or_default();
+    matches!(scheme.as_str(), "http" | "https" | "mailto")
+        && !url.chars().any(char::is_control)
+        && url.len() <= 2048
+}
+
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !openable(&url) {
+        return Err("Only http, https and mailto links can be opened".into());
+    }
+    let url = url.trim();
+    #[cfg(target_os = "windows")]
+    let spawned = std::process::Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let spawned = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawned = std::process::Command::new("xdg-open").arg(url).spawn();
+    spawned.map(|_| ()).map_err(|e| e.to_string())
+}
+
 fn app_config(app: &AppHandle) -> Result<config::Config, String> {
     config::locate(std::env::current_exe(), || {
         app.path().home_dir().map_err(|error| error.to_string())
@@ -218,9 +250,36 @@ fn main() {
             close_document,
             render_markdown,
             read_preview_image,
+            open_external,
             load_settings,
             save_settings
         ])
         .run(tauri::generate_context!())
         .expect("failed to run MDEditor");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::openable;
+
+    #[test]
+    fn opens_only_web_and_mail_links() {
+        for url in [
+            "https://www.bilibili.com",
+            "http://example.com/a?b=c#d",
+            "mailto:someone@example.com",
+            "  https://example.com/space  ",
+        ] {
+            assert!(openable(url), "rejected {url}");
+        }
+        for url in [
+            "",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://example.com/\u{1}",
+            "ms-settings:network",
+        ] {
+            assert!(!openable(url), "accepted {url}");
+        }
+    }
 }

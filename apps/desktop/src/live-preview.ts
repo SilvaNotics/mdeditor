@@ -84,8 +84,8 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
   const hide = (from: number, to: number) => {
     if (from < to) decorations.push(Decoration.replace({}).range(from, to));
   };
-  const mark = (from: number, to: number, name: string) => {
-    if (from < to) decorations.push(Decoration.mark({ class: `live-${name}` }).range(from, to));
+  const mark = (from: number, to: number, name: string, attributes?: Record<string, string>) => {
+    if (from < to) decorations.push(Decoration.mark({ class: `live-${name}`, attributes }).range(from, to));
   };
   const line = (from: number, name: string) => {
     decorations.push(Decoration.line({ class: `live-${name}` }).range(state.doc.lineAt(from).from));
@@ -145,7 +145,10 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
       return false;
     }
     if (name === 'Link' || name === 'Autolink') {
-      mark(from, to, 'link');
+      // Ctrl/Cmd click opens it; the URL is only carried as data so the editor never navigates.
+      const target = name === 'Autolink' ? state.sliceDoc(from, to).replace(/^<|>$/g, '')
+        : state.sliceDoc(node.getChild('URL')?.from ?? from, node.getChild('URL')?.to ?? from);
+      mark(from, to, 'link', target ? { 'data-href': target } : undefined);
       if (!active) {
         const delimiters = node.getChildren('LinkMark');
         const [opening, closing] = delimiters;
