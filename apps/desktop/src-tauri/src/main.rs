@@ -1,52 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod core;
+mod documents;
 mod images;
 
-use cap_std::{ambient_authority, fs::Dir};
+use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
 use serde::Serialize;
-use std::{path::PathBuf, sync::Mutex};
+use std::sync::Mutex;
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-#[derive(Default)]
-struct Selection {
-    revision: u32,
-    file: Option<PathBuf>,
-    directory: Option<Dir>,
-}
-
-impl Selection {
-    fn select(&mut self, file: PathBuf) -> FileInfo {
-        self.revision = self.revision.wrapping_add(1);
-        self.directory = file
-            .parent()
-            .and_then(|dir| Dir::open_ambient_dir(dir, ambient_authority()).ok());
-        let name = file
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        self.file = Some(file);
-        FileInfo {
-            name,
-            revision: self.revision,
-        }
-    }
-}
-
-type ActiveFile = Mutex<Selection>;
+type OpenDocuments = Mutex<Documents>;
+type OpenWorkspace = Mutex<Option<Workspace>>;
 
 #[derive(Serialize)]
-struct FileInfo {
+struct Folder {
     name: String,
-    revision: u32,
-}
-
-#[derive(Serialize)]
-struct OpenedFile {
-    file: FileInfo,
-    text: String,
+    entries: Vec<DirectoryEntry>,
 }
 
 async fn background<T: Send + 'static>(
@@ -70,13 +40,64 @@ async fn open_document(app: AppHandle) -> Result<Option<OpenedFile>, String> {
             return Ok(None);
         };
         let path = path.into_path().map_err(|e| e.to_string())?;
-        let text = core::read(&path)?;
-        let file = app
-            .state::<ActiveFile>()
+        app.state::<OpenDocuments>()
             .lock()
             .map_err(|e| e.to_string())?
-            .select(path);
-        Ok(Some(OpenedFile { file, text }))
+            .open(&path)
+            .map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_workspace(app: AppHandle) -> Result<Option<Folder>, String> {
+    background(move || {
+        let Some(path) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let workspace = Workspace::new(&path.into_path().map_err(|e| e.to_string())?)?;
+        let folder = Folder {
+            name: workspace.label(),
+            entries: workspace.list(&[])?,
+        };
+        *app.state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())? = Some(workspace);
+        Ok(Some(folder))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_workspace(app: AppHandle, parts: Vec<String>) -> Result<Vec<DirectoryEntry>, String> {
+    background(move || {
+        app.state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .list(&parts)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn open_workspace_document(app: AppHandle, parts: Vec<String>) -> Result<OpenedFile, String> {
+    background(move || {
+        let path = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .resolve(&parts)?;
+        if !documents::is_markdown(&path) {
+            return Err("Expected a Markdown file".into());
+        }
+        app.state::<OpenDocuments>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .open(&path)
     })
     .await
 }
@@ -84,58 +105,57 @@ async fn open_document(app: AppHandle) -> Result<Option<OpenedFile>, String> {
 #[tauri::command]
 async fn save_document(
     app: AppHandle,
+    id: Option<u32>,
     text: String,
     save_as: bool,
 ) -> Result<Option<FileInfo>, String> {
     background(move || {
-        let active = app.state::<ActiveFile>();
-        let current = active.lock().map_err(|e| e.to_string())?.file.clone();
-        let path = match (save_as, current.as_ref()) {
-            (false, Some(path)) => path.clone(),
-            _ => {
-                let name = current
-                    .as_deref()
-                    .and_then(|p| p.file_name())
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Untitled.md");
-                let mut dialog = app
-                    .dialog()
-                    .file()
-                    .add_filter("Markdown", &["md", "markdown"])
-                    .set_file_name(name);
-                if let Some(parent) = current.as_deref().and_then(|p| p.parent()) {
-                    dialog = dialog.set_directory(parent);
-                }
-                let Some(path) = dialog.blocking_save_file() else {
-                    return Ok(None);
-                };
-                path.into_path().map_err(|e| e.to_string())?
-            }
-        };
-        core::write(&path, &text)?;
-        let mut selection = active.lock().map_err(|e| e.to_string())?;
-        if selection.file.as_ref() == Some(&path) {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            Ok(Some(FileInfo {
-                name,
-                revision: selection.revision,
-            }))
-        } else {
-            Ok(Some(selection.select(path)))
+        let files = app.state::<OpenDocuments>();
+        if let Some(id) = id.filter(|_| !save_as) {
+            return files
+                .lock()
+                .map_err(|e| e.to_string())?
+                .save(id, text)
+                .map(Some);
         }
+        let current = id
+            .map(|id| {
+                files
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .path(id)
+                    .map(std::path::Path::to_owned)
+            })
+            .transpose()?;
+        let name = current
+            .as_deref()
+            .and_then(|path| path.file_name())
+            .and_then(|name| name.to_str())
+            .unwrap_or("Untitled.md");
+        let mut dialog = app
+            .dialog()
+            .file()
+            .add_filter("Markdown", &["md", "markdown"])
+            .set_file_name(name);
+        if let Some(parent) = current.as_deref().and_then(|path| path.parent()) {
+            dialog = dialog.set_directory(parent);
+        }
+        let Some(path) = dialog.blocking_save_file() else {
+            return Ok(None);
+        };
+        let path = path.into_path().map_err(|e| e.to_string())?;
+        files
+            .lock()
+            .map_err(|e| e.to_string())?
+            .save_as(id, &path, text)
+            .map(Some)
     })
     .await
 }
 
 #[tauri::command]
-fn new_document(active: State<'_, ActiveFile>) -> Result<(), String> {
-    let mut selected = active.lock().map_err(|e| e.to_string())?;
-    selected.file = None;
-    selected.directory = None;
+fn close_document(files: State<'_, OpenDocuments>, id: u32) -> Result<(), String> {
+    files.lock().map_err(|e| e.to_string())?.close(id);
     Ok(())
 }
 
@@ -147,23 +167,15 @@ async fn render_markdown(text: String) -> Result<String, String> {
 #[tauri::command]
 async fn read_preview_image(
     app: AppHandle,
-    revision: u32,
+    id: u32,
     relative_path: String,
 ) -> Result<Response, String> {
     background(move || {
-        let active = app.state::<ActiveFile>();
-        let directory = {
-            let selection = active.lock().map_err(|e| e.to_string())?;
-            if selection.revision != revision {
-                return Err("The document has changed".into());
-            }
-            selection
-                .directory
-                .as_ref()
-                .ok_or("No document directory")?
-                .try_clone()
-                .map_err(|e| e.to_string())?
-        };
+        let directory = app
+            .state::<OpenDocuments>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .directory(id)?;
         images::read(&directory, &relative_path).map(Response::new)
     })
     .await
@@ -171,12 +183,16 @@ async fn read_preview_image(
 
 fn main() {
     tauri::Builder::default()
-        .manage(ActiveFile::default())
+        .manage(OpenDocuments::default())
+        .manage(OpenWorkspace::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             open_document,
+            pick_workspace,
+            list_workspace,
+            open_workspace_document,
             save_document,
-            new_document,
+            close_document,
             render_markdown,
             read_preview_image
         ])

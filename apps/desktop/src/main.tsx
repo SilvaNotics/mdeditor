@@ -1,19 +1,40 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Text } from '@codemirror/state';
+import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { decodeDocument, defaultFormat, encodeDocument } from './document-format';
-import { editorState, type EditorStatus } from './editor';
+import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
+import { editorState } from './editor';
 import { buildPreview } from './preview';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
+import { FileTree, type FileInfo, type Folder, type OpenedFile } from './workspace';
 import './style.css';
 
-interface FileInfo { name: string; revision: number }
-interface OpenedFile { file: FileInfo; text: string }
 type Choice = 'save' | 'discard' | 'cancel';
+type Action = 'new' | 'open' | 'folder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
+
+let nextTab = 0;
+class Tab {
+  readonly key = ++nextTab;
+  readonly format: DocumentFormat;
+  state: EditorState;
+  saved: Text;
+  file: FileInfo | null;
+  scrollTop = 0;
+
+  constructor(opened?: OpenedFile) {
+    const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
+    this.state = editorState(document.text);
+    this.saved = this.state.doc;
+    this.format = document.format;
+    this.file = opened?.file ?? null;
+  }
+
+  get name() { return this.file?.name ?? 'Untitled.md'; }
+  get dirty() { return !this.state.doc.eq(this.saved); }
+}
 
 function App() {
   const editorHost = useRef<HTMLDivElement>(null);
@@ -22,46 +43,63 @@ function App() {
   const prompt = useRef<HTMLDialogElement>(null);
   const resolvePrompt = useRef<((choice: Choice) => void) | null>(null);
   const busy = useRef(false);
+  const [tabs, setTabs] = useState(() => [new Tab()]);
+  const [active, setActive] = useState(tabs[0]!);
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
+  const [folder, setFolder] = useState<Folder | null>(null);
+  const [refresh, bumpRefresh] = useReducer((count: number) => count + 1, 0);
   const [previewQueue] = useState(() => new PreviewQueue());
   const [renderDiagrams] = useState(createDiagramRenderer);
-  const previewAbort = useRef<AbortController>(null);
   const [working, setWorking] = useState(false);
-  const [file, setFile] = useState<FileInfo | null>(null);
-  const [format, setFormat] = useState(defaultFormat);
-  const [status, setStatus] = useState<EditorStatus>({ document: Text.empty, line: 1, column: 1 });
-  const [savedDocument, setSavedDocument] = useState(Text.empty);
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
-  const dirty = !status.document.eq(savedDocument);
-  const name = file?.name ?? 'Untitled.md';
+  const [promptName, setPromptName] = useState('');
+  const position = active.state.selection.main.head;
+  const document = active.state.doc;
+  const line = document.lineAt(position);
+  const fileId = active.file?.id;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!editorHost.current) return;
-    const view = new EditorView({ parent: editorHost.current, state: editorState('', setStatus) });
+    const view = new EditorView({ parent: editorHost.current, state: active.state, dispatchTransactions: (transactions, instance) => {
+      instance.update(transactions);
+      active.state = instance.state;
+      redraw();
+    } });
     editor.current = view;
+    view.scrollDOM.scrollTop = active.scrollTop;
     view.focus();
-    return () => view.destroy();
-  }, []);
+    return () => {
+      active.scrollTop = view.scrollDOM.scrollTop;
+      editor.current = null;
+      view.destroy();
+    };
+  }, [active]);
 
-  const revision = file?.revision;
+  useLayoutEffect(() => {
+    previewHost.current?.replaceChildren();
+    setPreviewError('');
+  }, [active, fileId]);
+
   useEffect(() => {
     const controller = new AbortController();
-    previewAbort.current = controller;
     const { signal } = controller;
-    setPreviewError('');
-    if (!status.document.length) {
+    if (!document.length) {
       previewHost.current?.replaceChildren();
       return () => controller.abort();
     }
     const timeout = window.setTimeout(() => previewQueue.enqueue(async () => {
       if (signal.aborted) return;
       try {
-        const html = await invoke<string>('render_markdown', { text: status.document.toString() });
+        const html = await invoke<string>('render_markdown', { text: document.toString() });
         if (signal.aborted) return;
-        const load = revision === undefined ? null : (relativePath: string) =>
-          invoke<ArrayBuffer>('read_preview_image', { revision, relativePath });
+        const load = fileId === undefined ? null : (relativePath: string) =>
+          invoke<ArrayBuffer>('read_preview_image', { id: fileId, relativePath });
         const fragment = await buildPreview(html, load, signal, renderDiagrams);
-        if (!signal.aborted) previewHost.current?.replaceChildren(fragment);
+        if (!signal.aborted) {
+          setPreviewError('');
+          previewHost.current?.replaceChildren(fragment);
+        }
       } catch (error) {
         if (!signal.aborted) setPreviewError(String(error));
       }
@@ -70,9 +108,10 @@ function App() {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [status.document, revision, previewQueue, renderDiagrams]);
+  }, [document, fileId, active, previewQueue, renderDiagrams]);
 
-  function askToSave(): Promise<Choice> {
+  function askToSave(tab: Tab): Promise<Choice> {
+    setPromptName(tab.name);
     return new Promise((resolve) => {
       const dialog = prompt.current;
       if (!dialog) return resolve('cancel');
@@ -82,56 +121,67 @@ function App() {
     });
   }
 
-  async function save(saveAs: boolean) {
-    const document = editor.current?.state.doc ?? Text.empty;
+  async function save(tab: Tab, saveAs: boolean) {
+    const document = tab.state.doc;
     const result = await invoke<FileInfo | null>('save_document', {
-      text: encodeDocument(document.toString(), format), saveAs,
+      id: tab.file?.id ?? null, text: encodeDocument(document.toString(), tab.format), saveAs,
     });
     if (!result) return false;
-    setFile(result);
-    setSavedDocument(document);
+    tab.file = result;
+    tab.saved = document;
+    redraw();
     return true;
   }
 
-  async function canLeave() {
-    if (!dirty) return true;
-    const choice = await askToSave();
-    return choice === 'discard' || (choice === 'save' && await save(false));
+  async function canLeave(tab: Tab) {
+    if (!tab.dirty) return true;
+    const choice = await askToSave(tab);
+    return choice === 'discard' || (choice === 'save' && await save(tab, false));
   }
 
-  function setDocument(opened: OpenedFile | null) {
-    const next = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
-    previewAbort.current?.abort();
-    previewHost.current?.replaceChildren();
-    const state = editorState(next.text, setStatus);
-    editor.current?.setState(state);
-    setStatus({ document: state.doc, line: 1, column: 1 });
-    setSavedDocument(state.doc);
-    setFormat(next.format);
-    setFile(opened?.file ?? null);
-    editor.current?.focus();
+  function openTab(opened?: OpenedFile) {
+    const existing = opened && tabs.find((tab) => tab.file?.id === opened.file.id);
+    if (existing) {
+      setActive(existing);
+      return;
+    }
+    const tab = new Tab(opened);
+    const placeholder = opened && tabs.length === 1 && !active.file && !active.state.doc.length && !active.dirty;
+    setTabs(placeholder ? [tab] : [...tabs, tab]);
+    setActive(tab);
   }
 
-  async function perform(action: 'new' | 'open' | 'save' | 'saveAs' | 'close') {
+  async function perform(action: Action | string[], tab = active) {
     if (busy.current) return;
     busy.current = true;
     setWorking(true);
     setFileError('');
-    // Prevent the source from changing while a save or document switch is in flight.
     if (editorHost.current) editorHost.current.inert = true;
     try {
-      if (action === 'save' || action === 'saveAs') {
-        await save(action === 'saveAs');
-      } else if (await canLeave()) {
-        if (action === 'close') {
-          await getCurrentWindow().destroy();
-        } else if (action === 'new') {
-          await invoke('new_document');
-          setDocument(null);
-        } else {
-          const opened = await invoke<OpenedFile | null>('open_document');
-          if (opened) setDocument(opened);
-        }
+      if (Array.isArray(action)) {
+        openTab(await invoke<OpenedFile>('open_workspace_document', { parts: action }));
+      } else if (action === 'save' || action === 'saveAs') {
+        await save(tab, action === 'saveAs');
+      } else if (action === 'open') {
+        const opened = await invoke<OpenedFile | null>('open_document');
+        if (opened) openTab(opened);
+      } else if (action === 'folder') {
+        const result = await invoke<Folder | null>('pick_workspace');
+        if (result) { setFolder(result); bumpRefresh(); }
+      } else if (action === 'refresh' && folder) {
+        setFolder({ ...folder, entries: await invoke<Folder['entries']>('list_workspace', { parts: [] }) });
+        bumpRefresh();
+      } else if (action === 'new') {
+        openTab();
+      } else if (action === 'closeTab' && await canLeave(tab)) {
+        if (tab.file) await invoke('close_document', { id: tab.file.id });
+        const next = tabs.filter((item) => item !== tab);
+        if (!next.length) next.push(new Tab());
+        setTabs(next);
+        if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
+      } else if (action === 'quit') {
+        for (const item of tabs) if (!(await canLeave(item))) return;
+        await getCurrentWindow().destroy();
       }
     } catch (error) {
       setFileError(String(error));
@@ -139,7 +189,6 @@ function App() {
       if (editorHost.current) editorHost.current.inert = false;
       busy.current = false;
       setWorking(false);
-      editor.current?.focus();
     }
   }
 
@@ -150,7 +199,7 @@ function App() {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open) return;
       const key = event.key.toLowerCase();
       const action = key === 's' ? (event.shiftKey ? 'saveAs' : 'save')
-        : key === 'o' ? 'open' : key === 'n' ? 'new' : null;
+        : key === 'o' ? (event.shiftKey ? 'folder' : 'open') : key === 'n' ? 'new' : key === 'w' ? 'closeTab' : null;
       if (action) {
         event.preventDefault();
         void performRef.current(action);
@@ -161,7 +210,7 @@ function App() {
     let unlisten: (() => void) | undefined;
     getCurrentWindow().onCloseRequested((event) => {
       event.preventDefault();
-      void performRef.current('close');
+      void performRef.current('quit');
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -176,17 +225,28 @@ function App() {
   return <div className="app">
     <header className="toolbar">
       <div className="document-name"><span className="mark" aria-hidden="true">M<span>↓</span></span>
-        <strong title={name}>{name}</strong>{dirty && <span className="dirty" aria-label="Unsaved changes" title="Unsaved changes" />}</div>
+        <strong title={active.file?.path}>{active.name}</strong></div>
       <nav aria-label="File actions">
         <button disabled={working} onClick={() => void perform('new')}>New</button>
-        <button disabled={working} onClick={() => void perform('open')}>Open</button>
-        <button disabled={working} onClick={() => void perform('saveAs')}>Save As</button>
+        <button disabled={working} onClick={() => void perform('open')}>Open…</button>
+        <button disabled={working} onClick={() => void perform('saveAs')}>Save As…</button>
         <button className="primary" disabled={working} onClick={() => void perform('save')}>Save</button>
       </nav>
     </header>
+    <nav className="tabs" aria-label="Open documents">
+      {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
+        <button aria-current={tab === active ? 'true' : undefined} title={tab.file?.path ?? tab.name}
+          disabled={working} onClick={() => setActive(tab)}>{tab.name}
+          {tab.dirty && <span className="dirty" aria-label="Unsaved changes" title="Unsaved changes" />}</button>
+        <button className="tab-close" aria-label={`Close ${tab.name}`} disabled={working}
+          onClick={() => void perform('closeTab', tab)}>×</button>
+      </div>)}
+    </nav>
     {fileError && <div className="banner" role="alert"><span>{fileError}</span>
       <button onClick={() => setFileError('')} aria-label="Dismiss error">×</button></div>}
     <main className="workspace">
+      <FileTree {...{ folder, refresh }} disabled={working} onError={setFileError} onPick={() => void perform('folder')}
+        onRefresh={() => void perform('refresh')} onOpen={(parts) => void perform(parts)} />
       <section className="pane source" aria-label="Markdown editor">
         <div className="pane-label">Markdown</div>
         <div className="editor-host" ref={editorHost} />
@@ -200,9 +260,9 @@ function App() {
       </section>
     </main>
     <footer className="statusbar">
-      <span>{dirty ? 'Modified' : file ? 'Saved' : 'New document'}</span>
-      <span>Ln {status.line}, Col {status.column}<span className="status-divider" />UTF-8{format.bom ? ' BOM' : ''}
-        <span className="status-divider" />{format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
+      <span>{active.dirty ? 'Modified' : active.file ? 'Saved' : 'New document'}</span>
+      <span>Ln {line.number}, Col {position - line.from + 1}<span className="status-divider" />UTF-8{active.format.bom ? ' BOM' : ''}
+        <span className="status-divider" />{active.format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
     </footer>
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;
@@ -211,7 +271,7 @@ function App() {
     }}>
       <form method="dialog">
         <h2 id="save-title">Save changes?</h2>
-        <p>{name} has unsaved changes.</p>
+        <p>{promptName} has unsaved changes.</p>
         <div className="dialog-actions">
           <button value="cancel" autoFocus>Cancel</button>
           <button value="discard">Discard</button>
