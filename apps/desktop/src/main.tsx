@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import './boot';
 import { createRoot } from 'react-dom/client';
 import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileText, FolderMinus, FolderOpen, ListTree, NotebookPen, PanelLeft, PenLine, Plus, Save, Settings2, X } from 'lucide-react';
 import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
 import { editorState, presentation, sourcePresentation } from './editor';
@@ -621,6 +622,11 @@ function shortcutLabel(key: string) {
 
 function Root() {
   const settings = useSettings();
+  useEffect(() => {
+    // The window starts hidden so the WebView never shows an unpainted frame; show it once the
+    // first commit is on screen.
+    if (isTauri()) void getCurrentWindow().show().catch(() => {});
+  }, []);
   return <languageContext.Provider value={settings.preferences.language}>
     <App settings={settings} />
   </languageContext.Provider>;

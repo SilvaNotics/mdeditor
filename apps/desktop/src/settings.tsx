@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { languages, supportedLanguage, translate, useTranslation, type Language } from './locale';
 import { obsidianTokens, type ObsidianTheme } from './obsidian-theme';
 import { builtInThemes, parseTheme, type Theme, type ThemeFile } from './themes';
+import { rememberTheme } from './boot';
 
 interface Settings {
   theme: string;
@@ -78,8 +79,13 @@ export function useSettings() {
   useEffect(() => {
     const root = document.documentElement;
     const mode = nativeTheme ?? (systemDark ? 'dark' : 'light');
-    root.dataset.theme = theme || imported || preferences.theme === 'system'
+    const resolved = theme || imported || preferences.theme === 'system'
       ? (mode === 'dark' ? 'midnight' : 'daylight') : preferences.theme;
+    root.dataset.theme = resolved;
+    // Cached so the next launch can paint the palette before settings load. Custom and Obsidian
+    // themes only exist after their files are read, so they cache the built-in palette they are
+    // composed over instead of an id that matches no stylesheet.
+    rememberTheme(builtInThemes.some(({ id }) => id === resolved) ? resolved : (mode === 'dark' ? 'midnight' : 'daylight'), mode === 'dark');
     const overrides: Record<string, string> = {};
     for (const [name, value] of Object.entries(theme?.colors ?? {})) {
       overrides[`--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`] = value;

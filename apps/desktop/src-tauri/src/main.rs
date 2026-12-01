@@ -240,6 +240,18 @@ fn main() {
         .manage(OpenDocuments::default())
         .manage(OpenWorkspace::default())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // The window is created hidden so the WebView never paints an empty frame. The page
+            // shows it after its first commit; this is the fallback for a page that fails to run.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.show();
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             open_document,
             pick_workspace,
