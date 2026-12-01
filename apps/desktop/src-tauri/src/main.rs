@@ -9,9 +9,7 @@ use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-#[cfg(target_os = "macos")]
-use tauri::Emitter;
-use tauri::{ipc::Response, AppHandle, Manager, State};
+use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 type OpenDocuments = Mutex<Documents>;
@@ -278,6 +276,37 @@ async fn save_settings(app: AppHandle, theme: String, language: String) -> Resul
 
 fn main() {
     let app = tauri::Builder::default()
+        // A second launch — a file dropped onto the executable, or a file association — hands its
+        // command line to this process instead of opening another window.
+        .plugin(tauri_plugin_single_instance::init(
+            |app, arguments, _cwd| {
+                if let Some(path) = core::argument_path(&arguments) {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        let opened = app
+                            .state::<OpenDocuments>()
+                            .lock()
+                            .ok()
+                            .and_then(|mut files| files.open(&path).ok());
+                        if let Some(opened) = opened {
+                            if let Ok(mut pending) = app.state::<PendingFiles>().0.lock() {
+                                pending.push(opened.clone());
+                            }
+                            let _ = app.emit("open-file", opened);
+                        }
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                    });
+                } else if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            },
+        ))
         .manage(OpenDocuments::default())
         .manage(OpenWorkspace::default())
         .manage(StartupPath::default())

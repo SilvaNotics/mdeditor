@@ -205,8 +205,10 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   listener exists. `main.rs` therefore both pushes the `OpenedFile` into `PendingFiles` and emits
   `open-file`; the page registers the listener first, then calls `take_pending_files`, so an early
   launch event is not lost and a late one is not applied twice.
-- There is no single-instance plugin. Dragging a second file onto the executable while it runs
-  starts a second process with its own window; do not assume the running window receives it.
+- `tauri-plugin-single-instance` keeps one process: a second launch's command line goes to the
+  callback in `main.rs`, which opens the path through `core::argument_path`, queues the result in
+  `PendingFiles`, emits `open-file` and focuses the main window. The page's listener plus
+  `take_pending_files` makes the early/late event race safe, exactly as on macOS.
 - A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
   single click in the sidebar silently replaces the note the user asked to open.
 

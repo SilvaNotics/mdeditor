@@ -30,7 +30,7 @@ Open a folder in the left sidebar and switch between notes in tabs. Each tab ret
 - **Reading** renders a read-only document with tables, task lists, KaTeX equations, and diagrams. Preview works offline with [the example document](examples/preview.md).
 - **Headings** carry a fold arrow in the left margin: click it to hide a section and show `…` instead, click again to reveal it. The whole section moves, including its subsections.
 - **Outline** entries carry a triangle that turns as branches open and close; clicking an entry collapses or expands its branch, and double-clicking an entry jumps to that heading. The panel follows the cursor as you move through the document.
-- **Open with** hands the usual Markdown file to the editor: dragging it onto `mdeditor-desktop.exe`, choosing MDEditor in the system's "Open with" menu, or `mdeditor-desktop notes.md` on Linux and macOS opens the note in a permanent tab. The application reads the path from its command line on Windows and Linux, and from the system open event on macOS.
+- **Open with** hands the usual Markdown file to the editor: dragging it onto `mdeditor-desktop.exe`, choosing MDEditor in the system's "Open with" menu, or `mdeditor-desktop notes.md` on Linux and macOS opens the note in a permanent tab. The application reads the path from its command line on Windows and Linux, and from the system open event on macOS. A second launch hands its file to the running window and brings it forward instead of opening another one.
 - **Autosave** writes named files after 750 ms without edits and flushes pending changes before closing. If the file has changed on disk, use **Save As** to keep your edits separately. Give untitled drafts a file path using **File → Save**.
 
 ## Architecture
