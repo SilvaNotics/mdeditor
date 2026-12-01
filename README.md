@@ -94,7 +94,7 @@ Links open in the system browser and only for `http`, `https`, and `mailto`. In 
 
 The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents with mixed line endings save with LF. Use Ctrl/⌘+S to save, Ctrl/⌘+Shift+S to save as, Ctrl/⌘+O to open a file, Ctrl/⌘+Shift+O to open a folder, Ctrl/⌘+N to create a tab, and Ctrl/⌘+W to close it.
 
-The window frame follows the selected theme. The top bar spans the whole window: the sidebar toggle sits in the top-left corner, File and Edit follow it, the open tabs come next, and the minimize, maximize, and close buttons close the bar on the right; the window edges stay draggable, and the status bar spans the bottom. On Windows and Linux the app draws that bar itself. On macOS the system window buttons stay in place, File, Edit, and Window live in the menu bar at the top of the screen, and only the traffic lights stay native.
+The window frame follows the selected theme. The top bar spans the whole window: the sidebar toggle sits in the top-left corner, File and Edit follow it, the open tabs come next, and the minimize, maximize, and close buttons close the bar on the right; the window edges stay draggable, and the status bar spans the bottom. On Windows and Linux the app draws that bar itself. The window opens already painted: it starts hidden, the palette from the last run is restored before React mounts, and inline critical styles cover the frame while the bundle loads. On macOS the system window buttons stay in place, File, Edit, and Window live in the menu bar at the top of the screen, and only the traffic lights stay native.
 
 ## Settings and themes
 

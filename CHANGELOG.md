@@ -1,11 +1,15 @@
 # Changelog
 
-## Unreleased
+## v0.2.8
 
 - Slant emphasis again: the interface fonts have no italic face, so the browser is now allowed to synthesize one instead of drawing emphasis upright.
 - Identify an image by its contents rather than its file extension, so a screenshot saved as `.png` while it is really a JPEG shows up instead of disappearing.
 - Tick task list items directly in Live preview and Reading, writing `[x]` or `[ ]` back into the document.
 - Show the language of a fenced code block and offer a copy button in its top-right corner.
+- Restore the `|` that Markdown keeps escaped inside a table cell's code span, and keep the title a document gave a link instead of replacing it with the address.
+- Draw a task item's checkbox without the bullet in front of it, and give every theme a readable highlight colour for `mark` and a header background for tables.
+- Compose an imported Obsidian theme over Obsidian's own base palette and derive its accent colour from the `--accent-h/s/l` parts, so a theme that overrides only a few variables is no longer ignored.
+- Open the window already painted: it starts hidden, the last theme is restored before React mounts, and the inline critical styles paint the frame while the bundle loads.
 - Give charts and pie slices a per-theme categorical palette, so series colours stay legible on every palette instead of the light-paper defaults.
 - Skip rebuilding preview decorations when only the cursor moves within its line, which keeps typing responsive in large documents.
 - Stop tracking the 7.9 MB icon source image; it is only needed when regenerating the app icons.
