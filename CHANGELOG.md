@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.9
+
+- Pin the window frame to the viewport: only the panes scroll, so a long document no longer drags the title bar, the file tree, the outline and the status bar along when it is scrolled.
+- Keep a pane's scroll to itself (overscroll containment) so reaching an end does not chain the gesture to the window.
+- Load images written with an absolute Windows path. The renderer percent-encodes the backslashes, which made the sanitizer read `E:` as an unknown scheme and drop the address before the loader ever saw it.
+- Reject whitespace inside a preview link before handing it to the platform opener, so the handler receives exactly the URL that was checked.
+
 ## v0.2.8
 
 - Slant emphasis again: the interface fonts have no italic face, so the browser is now allowed to synthesize one instead of drawing emphasis upright.
