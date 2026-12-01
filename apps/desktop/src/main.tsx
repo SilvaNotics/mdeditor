@@ -644,10 +644,15 @@ function App({ settings }: { settings: SettingsState }) {
             style={{ paddingInlineStart: `${0.35 + depth * 0.7}rem` }}
             onDoubleClick={() => jump(heading)}>
             <button className="tree-item outline-item" disabled={working} aria-current={!reading && currentHeading === heading ? 'location' : undefined}
-              data-has-children={hasChildren}
+              aria-expanded={hasChildren ? !collapsedOutline.has(path) : undefined}
               aria-label={t('outlineHeading', { level: heading.level, name: heading.label || t('untitledHeading') })}
               title={t('jumpToHeading')}
-              onClick={() => { if (hasChildren) toggleOutline(path); }}>{heading.label || t('untitledHeading')}</button>
+              onClick={() => { if (hasChildren) toggleOutline(path); }}>
+              {hasChildren
+                ? <span className="outline-arrow" aria-hidden="true">▸</span>
+                : <span className="outline-arrow" aria-hidden="true" />}
+              {heading.label || t('untitledHeading')}
+            </button>
           </li>)}
         </ul> : <p className="tree-hint">{t('noHeadings')}</p>}</div>
       </aside>}

@@ -134,8 +134,12 @@ svg { flex: none; }
 .outline .sidebar-header h2 { padding: 0; }
 .outline .tree-scroll { padding-top: .5rem; }
 .outline-item { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
-/* An entry with subheadings is the one that folds the outline; say so without a second arrow. */
-.outline-item[data-has-children="true"] { font-weight: 600; }
+/* The triangle belongs to the label, not a second control: clicking the entry folds its branch and
+   the arrow turns to show the new state. An empty arrow reserves the same width for entries without
+   children, so labels stay on their indent column. */
+.outline-arrow { display: inline-block; width: .85em; margin-inline-end: .3rem; color: var(--muted); transition: transform 140ms ease; }
+.outline-item[aria-expanded="true"] .outline-arrow { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .outline-arrow { transition: none; } }
 .outline-row { display: flex; align-items: center; gap: .1rem; min-width: 0; }
 .outline-row > .tree-item { flex: 1; min-width: 0; width: auto; padding-inline: .35rem; }
 .document-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

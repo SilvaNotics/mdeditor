@@ -29,7 +29,7 @@ Open a folder in the left sidebar and switch between notes in tabs. Each tab ret
 - **Source** shows all Markdown syntax. The **Edit** menu includes formatting, undo and redo, and find and replace.
 - **Reading** renders a read-only document with tables, task lists, KaTeX equations, and diagrams. Preview works offline with [the example document](examples/preview.md).
 - **Headings** carry a fold arrow in the left margin: click it to hide a section and show `…` instead, click again to reveal it. The whole section moves, including its subsections.
-- **Outline** entries with subheadings appear in bold; clicking one collapses or expands its branch, and double-clicking an entry jumps to that heading. The panel follows the cursor as you move through the document.
+- **Outline** entries carry a triangle that turns as branches open and close; clicking an entry collapses or expands its branch, and double-clicking an entry jumps to that heading. The panel follows the cursor as you move through the document.
 - **Autosave** writes named files after 750 ms without edits and flushes pending changes before closing. If the file has changed on disk, use **Save As** to keep your edits separately. Give untitled drafts a file path using **File → Save**.
 
 ## Architecture
