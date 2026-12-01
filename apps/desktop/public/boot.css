@@ -1,0 +1,36 @@
+/* Painted before the bundle and its stylesheet arrive, so the first frame already has the right
+   colour instead of flashing white.
+   This lives in a real stylesheet rather than an inline <style> on purpose: the bundler hashes
+   inline styles into the content security policy, and a hash source makes browsers ignore
+   'unsafe-inline' — which then blocks every runtime style the app applies, from CodeMirror's own
+   theme to the theme variables written with `style.setProperty`. */
+html {
+  background: #f6f8fb;
+  color-scheme: light;
+}
+
+html[data-theme='midnight'] {
+  background: #161b25;
+  color-scheme: dark;
+}
+
+html[data-theme='evergreen'] {
+  background: #131a17;
+  color-scheme: dark;
+}
+
+html[data-theme='paper'] {
+  background: #f4ede2;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) {
+    background: #161b25;
+    color-scheme: dark;
+  }
+}
+
+body {
+  margin: 0;
+}

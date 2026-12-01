@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.12
+
+- Stop the first-frame stylesheet from breaking the app. The boot colours were an inline style block, and the bundler hashes inline blocks into the content security policy; a hash makes browsers ignore `'unsafe-inline'`, so every style applied at runtime was dropped — CodeMirror's own theme (which is why the editor and Source mode collapsed) and the theme variables written from JavaScript (which is why imported and custom themes stopped changing anything). The rules now live in `apps/desktop/public/boot.css` and no inline block is left in the document.
+- Pin the window frame with `position: fixed; inset: 0` instead of `100vh`/`100dvh`, so the frame always matches the visible window whatever the webview reports for viewport units.
+
 ## v0.2.11
 
 - Toggle the task the preview actually drew. The checkbox order now comes from the Markdown tree instead of a line scan, so a checklist indented into a code block no longer shifts every later toggle onto the wrong line.

@@ -4,18 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>MDEditor</title>
-    <style>
-      /* The window is shown as soon as the page loads, so these rules have to paint the frame
-         before the bundle and its stylesheet arrive; otherwise the first frame is white. */
-      html { background: #f6f8fb; color-scheme: light; }
-      html[data-theme='midnight'] { background: #161b25; color-scheme: dark; }
-      html[data-theme='evergreen'] { background: #131a17; color-scheme: dark; }
-      html[data-theme='paper'] { background: #f4ede2; color-scheme: light; }
-      @media (prefers-color-scheme: dark) {
-        html:not([data-theme]) { background: #161b25; color-scheme: dark; }
-      }
-      body { margin: 0; }
-    </style>
+    <link rel="stylesheet" href="/boot.css" />
+    <!-- Keep this document free of inline style and script blocks: the bundler folds them into
+         the content security policy as hashes, and a hash makes the browser ignore
+         'unsafe-inline', which would block CodeMirror's runtime stylesheet and every theme
+         variable the app sets from JavaScript. -->
   </head>
   <body>
     <div id="root"></div>

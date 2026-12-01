@@ -41,14 +41,14 @@ button.primary:hover:not(:disabled) { background: var(--accent); filter: brightn
 svg { flex: none; }
 
 .app {
+  /* Pinned to the window instead of sized with `vh`/`dvh`: WebView2 reports a larger viewport for
+     those units than the control actually shows, which left the status bar and the right hand pane
+     outside the window. An inset box always matches the visible frame, and only the panes inside
+     `.shell` scroll, so a tall document cannot drag the bar and the side panels along with it. */
+  position: fixed;
+  inset: 0;
   display: grid;
   grid-template-rows: 2.8rem minmax(0, 1fr) 1.65rem;
-  /* The window frame is fixed: only the panes inside `.shell` scroll. The height is taken from the
-     viewport itself rather than from the ancestors, so no missing height rule between the body and
-     this element can collapse the frame, and `overflow: hidden` stops a tall pane from turning the
-     document into a scroller and dragging the bar and the side panels along. */
-  height: 100vh;
-  height: 100dvh;
   overflow: hidden;
 }
 /* The top bar and the status bar span the window; only the body below the bar is split into panes. */
