@@ -16,6 +16,7 @@
     "core:window:allow-is-maximized",
     "core:window:allow-close",
     "core:window:allow-show",
+    "core:app:allow-exit",
     "core:menu:allow-new",
     "core:menu:allow-set-as-app-menu"
   ]

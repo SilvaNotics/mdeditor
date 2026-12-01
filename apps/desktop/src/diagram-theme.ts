@@ -24,7 +24,6 @@ const pele: Array<[string, string, string]> = [
 export function currentTheme() {
   return typeof document === 'undefined' ? '' : document.documentElement.dataset.theme ?? '';
 }
-
 export function peleTheme(read: (token: string) => string = (token) => {
   if (typeof window === 'undefined') return '';
   return getComputedStyle(document.documentElement).getPropertyValue(token);

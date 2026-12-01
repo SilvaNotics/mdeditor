@@ -68,6 +68,7 @@ export const messages = {
   copyCode: ['Copy code', '复制代码', 'コードをコピー', 'Copier le code', 'Code kopieren', 'Скопировать код'],
   copiedCode: ['Copied', '已复制', 'コピーしました', 'Copié', 'Kopiert', 'Скопировано'],
   close: ['Close', '关闭', '閉じる', 'Fermer', 'Schließen', 'Закрыть'],
+  quit: ['Quit MDEditor', '退出 MDEditor', 'MDEditor を終了', 'Quitter MDEditor', 'MDEditor beenden', 'Выйти из MDEditor'],
   minimize: ['Minimize', '最小化', '最小化', 'Réduire', 'Minimieren', 'Свернуть'],
   maximize: ['Maximize', '最大化', '最大化', 'Agrandir', 'Maximieren', 'Развернуть'],
   restore: ['Restore', '还原', '元に戻す', 'Restaurer', 'Wiederherstellen', 'Восстановить'],

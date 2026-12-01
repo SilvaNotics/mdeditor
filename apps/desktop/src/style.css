@@ -43,10 +43,12 @@ svg { flex: none; }
 .app {
   display: grid;
   grid-template-rows: 2.8rem minmax(0, 1fr) 1.65rem;
-  /* The window frame is fixed: only the panes inside `.shell` scroll. A percentage height keeps the
-     grid exactly as tall as the viewport, and `overflow: hidden` stops a tall pane from turning the
-     document itself into a scroller and dragging the bar and the side panels along. */
-  height: 100%;
+  /* The window frame is fixed: only the panes inside `.shell` scroll. The height is taken from the
+     viewport itself rather than from the ancestors, so no missing height rule between the body and
+     this element can collapse the frame, and `overflow: hidden` stops a tall pane from turning the
+     document into a scroller and dragging the bar and the side panels along. */
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 /* The top bar and the status bar span the window; only the body below the bar is split into panes. */
@@ -225,7 +227,7 @@ svg { flex: none; }
 .live-heading-1, .live-heading-2, .reading h1, .reading h2 { letter-spacing: -.025em; }
 .banner { display: flex; align-items: center; gap: .5rem; background: var(--error-background); color: var(--error); padding: .35rem .65rem; font-size: .82rem; overflow-wrap: anywhere; }
 .banner span { flex: 1; }
-.statusbar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-top: 1px solid var(--border); padding: 0 .65rem; color: var(--muted); background: var(--background); font-size: .7rem; }
+.statusbar { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: 0 .65rem; color: var(--muted); background: var(--background); font-size: .7rem; }
 .statusbar > span { display: flex; align-items: center; gap: .45rem; min-width: 0; white-space: nowrap; }
 .save-status[data-error="true"] { color: var(--error); }
 .status-divider { height: .65rem; border-inline-start: 1px solid var(--border); }

@@ -5,6 +5,7 @@ import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileTex
 import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { exit } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
 import { editorState, presentation, sourcePresentation } from './editor';
@@ -212,10 +213,10 @@ function App({ settings }: { settings: SettingsState }) {
       }
     });
     return () => controller.abort();
-  }, [document, fileId, active, reading, language, previewQueue, renderDiagrams]);
+  }, [document, fileId, active, reading, language, previewQueue, renderDiagrams, settings.themeEpoch]);
 
   function toggleTask(index: number) {
-    const change = taskToggle(active.state.doc, index);
+    const change = taskToggle(active.state, index);
     if (!change) return;
     if (editor.current) {
       editor.current.dispatch({ changes: change });
@@ -312,7 +313,9 @@ function App({ settings }: { settings: SettingsState }) {
         if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
       } else if (action === 'quit') {
         for (const item of tabs) if (!(await canLeave(item))) return;
-        await getCurrentWindow().destroy();
+        // Closing the last window leaves the app running on macOS, so quitting ends the process.
+        if (nativeChrome) await exit(0);
+        else await getCurrentWindow().destroy();
       }
     } catch (error) {
       setFileError(String(error));
@@ -345,10 +348,15 @@ function App({ settings }: { settings: SettingsState }) {
       void invoke('open_external', { url }).catch((error) => setFileError(String(error)));
     };
     const linkIn = (target: EventTarget | null) => target instanceof Element ? target.closest('a[data-href]') : null;
+    // Reading has no source to edit around the link, so a plain click opens it there; live preview
+    // keeps the modifier so a click can still place the cursor inside the link's text.
     const click = (event: MouseEvent) => {
       const anchor = linkIn(event.target);
       if (anchor) {
-        if (!reading) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
+        if (reading || event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          open(linkTarget(anchor.getAttribute('data-href')));
+        }
         return;
       }
       const live = event.target instanceof Element ? event.target.closest('.live-link[data-href]') : null;
@@ -356,7 +364,7 @@ function App({ settings }: { settings: SettingsState }) {
     };
     const keydown = (event: KeyboardEvent) => {
       const anchor = event.key === 'Enter' ? linkIn(event.target) : null;
-      if (anchor && !reading) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
+      if (anchor) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
     };
     window.document.addEventListener('click', click, true);
     window.document.addEventListener('keydown', keydown, true);
@@ -405,7 +413,10 @@ function App({ settings }: { settings: SettingsState }) {
     edit.push({ item: 'Separator' }, { item: 'Cut' }, { item: 'Copy' }, { item: 'Paste' }, { item: 'SelectAll' });
     const items: MenuEntry[] = [
       { text: 'MDEditor', items: [{ item: { About: null } }, { item: 'Separator' }, { item: 'Hide' },
-        { item: 'HideOthers' }, { item: 'ShowAll' }, { item: 'Separator' }, { item: 'Quit' }] },
+        { item: 'HideOthers' }, { item: 'ShowAll' }, { item: 'Separator' },
+        // The predefined Quit ends the process without asking, so the menu runs the same save
+        // confirmation as closing the window.
+        { id: 'quit', text: text('quit'), accelerator: 'CmdOrCtrl+Q', action: () => void performRef.current('quit') }] },
       { text: text('fileMenu'), items: file },
       { text: text('editMenu'), items: edit },
       { text: 'Window', items: [{ item: 'Minimize' }, { item: 'Maximize' }, { item: 'Separator' }, { item: 'CloseWindow' }] },

@@ -1,5 +1,5 @@
 use cap_std::fs::{Dir, OpenOptions};
-use std::{fs::File, io::Read, path::Path};
+use std::{fs, io::Read, path::Path};
 
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -68,7 +68,15 @@ fn read_absolute(path: &Path) -> Result<Vec<u8>, String> {
         return Err("Network shares are not supported for images".into());
     }
     extension(path)?;
-    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO would block inside `open` before the regular-file check below could refuse it.
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options.open(path).map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file() {
         return Err("Expected an image file no larger than 16 MiB".into());
@@ -178,5 +186,20 @@ mod tests {
             assert!(read(&dir, path).is_err(), "accepted {path}");
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_a_named_pipe_instead_of_waiting_inside_open() {
+        let pipe =
+            std::env::temp_dir().join(format!("mdeditor-pipe-test-{}.png", std::process::id()));
+        let _ = fs::remove_file(&pipe);
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: `name` is a valid NUL-terminated path and mkfifo does not retain it.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let started = std::time::Instant::now();
+        assert!(read_absolute(&pipe).is_err());
+        // A blocking open would never return, so the elapsed time is the assertion.
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        fs::remove_file(&pipe).unwrap();
     }
 }

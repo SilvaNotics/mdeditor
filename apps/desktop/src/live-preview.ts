@@ -53,6 +53,9 @@ class RichWidget extends WidgetType {
     container.title = 'Click to edit Markdown';
     container.addEventListener('mousedown', (event) => {
       if (event.button !== 0 || (event.target instanceof Element && event.target.closest('summary'))) return;
+      // The code block's copy button lives in this widget. Moving the cursor here would swap the
+      // widget back to source before the click lands, so its own controls keep the pointer.
+      if (event.target instanceof Element && event.target.closest('.code-block-tools')) return;
       event.preventDefault();
       const position = view.posAtDOM(container);
       view.dispatch({ selection: EditorSelection.cursor(position), scrollIntoView: true });

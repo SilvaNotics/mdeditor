@@ -1,15 +1,16 @@
-import { currentTheme, themedDiagram } from './diagram-theme';
+import { peleTheme, themedDiagram } from './diagram-theme';
 
 export type DiagramResult = { svg: string } | { error: string };
 export type RenderDiagrams = (sources: string[], signal: AbortSignal) => Promise<DiagramResult[]>;
 
 // Reuse the diagrams from the last successful preview if prose alone changed, but never across a
-// theme change: the colors are baked into the SVG.
+// theme change: the colors are baked into the SVG. The key is the resolved palette rather than the
+// theme name, because a custom or imported theme changes colors without changing the name.
 export function createDiagramRenderer(): RenderDiagrams {
   let previous = new Map<string, DiagramResult>();
   let cachedTheme = '';
   return async (sources, signal) => {
-    const theme = currentTheme();
+    const theme = peleTheme();
     if (theme !== cachedTheme) {
       previous = new Map();
       cachedTheme = theme;

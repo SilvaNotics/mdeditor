@@ -161,6 +161,12 @@ function addError(node: Element, error: unknown) {
 // Document classes may select a code language, but cannot opt into app UI styles.
 DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
   if (event.attrName === 'class') {
+    // The renderer's own task checkboxes are the only inputs the toggle may bind to, and its
+    // class is the only way to tell them apart from a checkbox written as raw HTML.
+    if (node.nodeName === 'INPUT' && event.attrValue.split(/\s+/).includes('task-list-item-checkbox')) {
+      event.attrValue = 'task-list-item-checkbox';
+      return;
+    }
     const language = node.nodeName === 'CODE' && event.attrValue.split(/\s+/)
       .find((name) => /^language-[a-z0-9_+#.-]{1,48}$/i.test(name));
     if (language) event.attrValue = language;
@@ -196,6 +202,8 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     ALLOW_ARIA_ATTR: false,
   });
 
+  // The renderer tags its own checkboxes. Keeping that class lets the toggle below bind to them
+  // only, so a checkbox written into the document as raw HTML can never shift the task index.
   const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
   for (const input of fragment.querySelectorAll('input')) if (input.type !== 'checkbox') input.remove();
   // Checkboxes stay inert unless the caller can write the toggle back into the document.
@@ -204,6 +212,7 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
       box.disabled = true;
       return;
     }
+    box.disabled = false;
     box.addEventListener('change', () => options.onToggleTask?.(index));
   });
 

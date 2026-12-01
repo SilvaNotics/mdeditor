@@ -1,32 +1,54 @@
-import { Text } from '@codemirror/state';
+import { ensureSyntaxTree } from '@codemirror/language';
+import { EditorState } from '@codemirror/state';
 import { expect, test } from 'vitest';
+import { markdownSupport } from './markdown-structure';
 import { taskMarkers, taskToggle } from './tasks';
 
-const doc = (text: string) => Text.of(text.split('\n'));
+/** A parsed state, because a fresh one only parses for a short budget. */
+function state(text: string) {
+  const created = EditorState.create({ doc: text, extensions: [markdownSupport] });
+  ensureSyntaxTree(created, created.doc.length, 5000);
+  return created.update({}).state;
+}
+
+const boxes = (text: string) =>
+  taskMarkers(state(text)).map((marker) => state(text).sliceDoc(marker.from, marker.to));
 
 test('finds task markers in bullets, numbers and quotes, in document order', () => {
-  const text = '- [ ] first\n1. [x] second\n> - [X] third\n- plain item\n\n- [ ] fourth';
-  const markers = taskMarkers(doc(text));
-  expect(markers.map((marker) => doc(text).sliceString(marker.from, marker.to))).toEqual([' ', 'x', 'X', ' ']);
+  expect(boxes('- [ ] first\n1. [x] second\n> - [X] third\n- plain item\n\n- [ ] fourth')).toEqual([
+    ' ', 'x', 'X', ' ',
+  ]);
 });
 
-test('skips checklists written inside fenced blocks', () => {
-  const text = ['- [ ] real', '```md', '- [ ] example', '```', '- [x] also real'].join('\n');
-  const markers = taskMarkers(doc(text));
-  expect(markers).toHaveLength(2);
-  expect(doc(text).sliceString(markers[0]!.from, markers[0]!.to)).toBe(' ');
-  expect(doc(text).sliceString(markers[1]!.from, markers[1]!.to)).toBe('x');
+test('skips checklists written inside fenced and indented code blocks', () => {
+  const text = ['- [ ] real', '```md', '- [ ] fenced', '```', '', '     - [ ] indented', '', '- [x] also real'].join('\n');
+  expect(boxes(text)).toEqual([' ', 'x']);
+});
+
+test('numbers the rendered tasks, not the lines that look like tasks', () => {
+  // The renderer draws one checkbox: the indented checklist is code. The old line scan counted it
+  // and every later toggle moved the wrong line.
+  const text = ['    - [ ] example', '', '- [ ] task'].join('\n');
+  const parsed = state(text);
+  expect(taskMarkers(parsed)).toHaveLength(1);
+  const change = taskToggle(parsed, 0);
+  expect(change).not.toBeNull();
+  expect(parsed.sliceDoc(change!.from, change!.to)).toBe(' ');
+  expect(parsed.doc.lineAt(change!.from).text).toBe('- [ ] task');
+});
+
+test('mixes fence flavours without losing the tasks after them', () => {
+  const text = ['~~~', '- [ ] tilde', '~~~', '', '```', '- [ ] tick', '```', '', '- [ ] after'].join('\n');
+  expect(boxes(text)).toEqual([' ']);
 });
 
 test('toggling flips only the requested task', () => {
   const text = '- [ ] one\n- [ ] two';
-  const first = taskToggle(doc(text), 0);
-  expect(first).toEqual({ from: 3, to: 4, insert: 'x' });
-  const second = taskToggle(doc(text), 1);
-  expect(second).toEqual({ from: 13, to: 14, insert: 'x' });
+  expect(taskToggle(state(text), 0)).toEqual({ from: 3, to: 4, insert: 'x' });
+  expect(taskToggle(state(text), 1)).toEqual({ from: 13, to: 14, insert: 'x' });
 });
 
 test('toggling a completed task clears it again', () => {
-  expect(taskToggle(doc('- [x] done'), 0)).toEqual({ from: 3, to: 4, insert: ' ' });
-  expect(taskToggle(doc('- [ ] done'), 7)).toBeNull();
+  expect(taskToggle(state('- [x] done'), 0)).toEqual({ from: 3, to: 4, insert: ' ' });
+  expect(taskToggle(state('- [ ] done'), 7)).toBeNull();
 });

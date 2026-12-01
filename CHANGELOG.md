@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.11
+
+- Toggle the task the preview actually drew. The checkbox order now comes from the Markdown tree instead of a line scan, so a checklist indented into a code block no longer shifts every later toggle onto the wrong line.
+- Make preview links work in Reading: a click or Enter opens the address, while Live preview keeps Ctrl/Command-click so a plain click can still put the cursor in the link.
+- Let the copy button on a code block in Live preview be clicked: the widget no longer moves the cursor out from under the pointer while the button is pressed.
+- Run the save confirmation for the macOS menu's Quit item instead of ending the process directly, so an unsaved draft cannot be lost that way.
+- Open absolute-path images without blocking: the file is opened non-blocking before its type is checked, so a named pipe can no longer hang the preview.
+- Repaint the reading pane and its diagrams when the theme changes, keying the diagram cache on the resolved palette so custom and imported themes are picked up too.
+- Take the frame height from the viewport itself (`100dvh`) so no missing height rule can collapse the interface, and drop the divider line above the status bar.
+
 ## v0.2.10
 
 - Give the React root the height its child needs, so the app frame fills the window again. v0.2.9 pinned the frame to the viewport but the root element in between had no height, which collapsed the whole interface into a strip at the top of the window.

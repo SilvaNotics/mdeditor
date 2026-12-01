@@ -27,6 +27,9 @@ export function useSettings() {
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  // Bumped after a theme is applied: the palette lives in CSS custom properties, so the reading
+  // pane and the diagram renderer only learn about the change from this counter.
+  const [themeEpoch, setThemeEpoch] = useState(0);
 
   function accept(settings: SettingsPayload) {
     const themes: Theme[] = [];
@@ -95,6 +98,7 @@ export function useSettings() {
       catch (error) { setErrors((previous) => [...previous, `${imported.name}: ${String(error)}`]); }
     }
     for (const [name, value] of Object.entries(overrides)) root.style.setProperty(name, value);
+    setThemeEpoch((previous) => previous + 1);
     return () => { for (const name of Object.keys(overrides)) root.style.removeProperty(name); };
   }, [preferences.theme, theme, imported, nativeTheme, systemDark]);
 
@@ -109,7 +113,7 @@ export function useSettings() {
     } finally { setBusy(false); }
   }
 
-  return { preferences, custom, obsidian, directory, errors, busy, update, refresh };
+  return { preferences, custom, obsidian, directory, errors, busy, update, refresh, themeEpoch };
 }
 
 export type SettingsState = ReturnType<typeof useSettings>;
