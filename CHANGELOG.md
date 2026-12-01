@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.10
+
+- Give the React root the height its child needs, so the app frame fills the window again. v0.2.9 pinned the frame to the viewport but the root element in between had no height, which collapsed the whole interface into a strip at the top of the window.
+
 ## v0.2.9
 
 - Pin the window frame to the viewport: only the panes scroll, so a long document no longer drags the title bar, the file tree, the outline and the status bar along when it is scrolled.

@@ -28,6 +28,9 @@
 [hidden] { display: none !important; }
 body { margin: 0; }
 html, body { height: 100%; overflow: hidden; }
+/* The React root sits between the body and the app frame, so it needs the same height or the
+   percentage chain below it would collapse to the content height. */
+#root { height: 100%; }
 button, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--border); border-radius: .45rem; background: var(--surface); padding: .42rem .7rem; font-size: .82rem; }
 button:hover:not(:disabled) { background: var(--hover); }
