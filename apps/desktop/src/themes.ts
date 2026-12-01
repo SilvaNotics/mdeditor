@@ -7,7 +7,8 @@ export const builtInThemes = [
 ] as const;
 
 const tokens = ['background', 'surface', 'panel', 'hover', 'text', 'muted', 'border', 'accent', 'onAccent',
-  'code', 'selection', 'error', 'errorBackground', 'warning'] as const;
+  'code', 'selection', 'error', 'errorBackground', 'warning', 'series-1', 'series-2', 'series-3', 'series-4',
+  'series-5', 'series-6', 'series-7', 'series-8'] as const;
 
 type Token = typeof tokens[number];
 export type Theme = { id: string; name: string; appearance: 'light' | 'dark'; colors: Partial<Record<Token, string>> };

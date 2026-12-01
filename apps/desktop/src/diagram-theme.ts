@@ -1,7 +1,9 @@
 // Diagrams are rendered in a worker and shown through an <img>, so page CSS cannot reach them.
 // The theme is therefore copied into the SVG itself as --pele-* custom properties, which is the
-// only knob the diagrams library reads. Colours the library leaves alone are its own categorical
-// palette (pie slices) and font/radius defaults.
+// only knob the diagrams library reads. The library's categorical palette (pie slices, series) is
+// overridden as well: its defaults are tuned for white paper and sink into a dark panel.
+const series = ['#4c78a8', '#f58518', '#54a24b', '#e45756', '#72b7b2', '#eeca3b', '#b279a2', '#9d755d'];
+
 const pele: Array<[string, string, string]> = [
   ['--pele-bg', '--panel', '#161b25'],
   ['--pele-fg', '--text', '#e8edf6'],
@@ -13,6 +15,9 @@ const pele: Array<[string, string, string]> = [
   ['--pele-accent', '--accent', '#9bb6ff'],
   ['--pele-critical', '--error', '#ffb7a0'],
   ['--pele-error', '--error', '#ffb7a0'],
+  // A theme without --series-N keeps the library colours, which is what the fallbacks hold.
+  ...series.map((color, index): [string, string, string] =>
+    [`--pele-series-${index + 1}`, `--series-${index + 1}`, color]),
 ];
 
 /** The theme in effect, so cached diagrams are not reused with stale colors. */

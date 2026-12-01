@@ -104,7 +104,7 @@ Settings are shared across folders. The app initializes `~/.mdeditor/settings.js
 
 Put a theme in the `themes/` directory shown in Settings and select **Reload themes**. Use either of these formats.
 
-- A JSON file such as `my-theme.json` with a display `name`, an `appearance` of `light` or `dark`, and a `colors` object. Each color is optional and uses `#rrggbb`. Available keys are `background`, `surface`, `panel`, `hover`, `text`, `muted`, `border`, `accent`, `onAccent`, `code`, `selection`, `error`, `errorBackground`, and `warning`.
+- A JSON file such as `my-theme.json` with a display `name`, an `appearance` of `light` or `dark`, and a `colors` object. Each color is optional and uses `#rrggbb`. Available keys are `background`, `surface`, `panel`, `hover`, `text`, `muted`, `border`, `accent`, `onAccent`, `code`, `selection`, `error`, `errorBackground`, `warning`, and `series-1` through `series-8` for chart and pie colors.
 - An Obsidian theme folder containing its `manifest.json` and `theme.css`. MDEditor reads common variables such as `--background-primary`, `--text-normal`, `--interactive-accent`, `--font-text-theme`, and `--h1-size`. It applies `.theme-light` and `.theme-dark` values according to the system appearance. Theme-specific selectors, plug-in styles, and external CSS or font assets fall outside the import format.
 
 ```json

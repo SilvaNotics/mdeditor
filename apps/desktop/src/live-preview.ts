@@ -59,7 +59,7 @@ class RichWidget extends WidgetType {
 
 const inlineStyles: Record<string, string> = {
   Emphasis: 'em', StrongEmphasis: 'strong', Strikethrough: 'del', InlineCode: 'code',
-  Link: 'link', Autolink: 'link', URL: 'link',
+  Link: 'link', Autolink: 'link',
 };
 const inlineMarks = new Set(['EmphasisMark', 'StrikethroughMark', 'CodeMark', 'QuoteMark', 'EscapeMark']);
 const blockWidgets = new Set(['Table', 'FencedCode', 'CodeBlock', 'HorizontalRule', 'HTMLBlock', 'CommentBlock']);
@@ -153,8 +153,7 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
         const delimiters = node.getChildren('LinkMark');
         const [opening, closing] = delimiters;
         if (opening) hide(from, opening.to);
-        if (name === 'Link' && closing) hide(closing.from, to);
-        else if (name === 'Autolink' && closing) hide(closing.from, to);
+        if (closing) hide(closing.from, to);
         if (name === 'Autolink') return false;
       }
     } else if (inlineStyles[name]) {
@@ -172,13 +171,24 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
   return Decoration.set(decorations, true);
 }
 
+function selectedLines(state: EditorState) {
+  return state.selection.ranges
+    .map(({ from, to }) => `${state.doc.lineAt(from).number}:${state.doc.lineAt(to).number}`)
+    .join(',');
+}
+
 export function livePreview(render: RenderMarkup) {
   return StateField.define({
     create: (state) => liveDecorations(state, render),
     update(previous, transaction): DecorationSet {
       const before = transaction.startState;
       const after = transaction.state;
-      if (transaction.docChanged || transaction.selection || syntaxTree(before) !== syntaxTree(after)) {
+      if (transaction.docChanged || syntaxTree(before) !== syntaxTree(after)) {
+        return liveDecorations(after, render);
+      }
+      // Decorations depend on the syntax tree and on the lines the selection covers, not on the exact
+      // cursor position, so typing or moving within the same line reuses the previous set.
+      if (transaction.selection && selectedLines(before) !== selectedLines(after)) {
         return liveDecorations(after, render);
       }
       return previous;

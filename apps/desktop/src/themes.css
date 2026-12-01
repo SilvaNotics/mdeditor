@@ -17,6 +17,15 @@
   --error: #8a3924;
   --error-background: #fff1e5;
   --warning: #9e580d;
+  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --series-1: #2f5fb3;
+  --series-2: #a8541b;
+  --series-3: #2f7a45;
+  --series-4: #a8323a;
+  --series-5: #176f74;
+  --series-6: #8a6a10;
+  --series-7: #6b3fa0;
+  --series-8: #6a5145;
 }
 :root[data-theme="midnight"] {
   color-scheme: dark;
@@ -37,6 +46,15 @@
   --error: #ffb7a0;
   --error-background: #432b2b;
   --warning: #f2bf83;
+  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --series-1: #8fb8ff;
+  --series-2: #f5b26b;
+  --series-3: #7fd1a4;
+  --series-4: #f28f96;
+  --series-5: #8fd8d4;
+  --series-6: #e8d47a;
+  --series-7: #cfa6ea;
+  --series-8: #d3a98a;
 }
 :root[data-theme="paper"] {
   --background: #f4ede2;
@@ -53,6 +71,15 @@
   --error: #8e382e;
   --error-background: #f8e5d7;
   --warning: #875218;
+  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --series-1: #2f5fb3;
+  --series-2: #a8541b;
+  --series-3: #2f7a45;
+  --series-4: #a8323a;
+  --series-5: #176f74;
+  --series-6: #8a6a10;
+  --series-7: #6b3fa0;
+  --series-8: #6a5145;
 }
 :root[data-theme="evergreen"] {
   color-scheme: dark;
@@ -73,4 +100,13 @@
   --error: #ffb8a9;
   --error-background: #41312b;
   --warning: #e4bd86;
+  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --series-1: #8fb8ff;
+  --series-2: #f5b26b;
+  --series-3: #7fd1a4;
+  --series-4: #f28f96;
+  --series-5: #8fd8d4;
+  --series-6: #e8d47a;
+  --series-7: #cfa6ea;
+  --series-8: #d3a98a;
 }

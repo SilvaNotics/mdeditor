@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Give charts and pie slices a per-theme categorical palette, so series colours stay legible on every palette instead of the light-paper defaults.
+- Skip rebuilding preview decorations when only the cursor moves within its line, which keeps typing responsive in large documents.
+- Stop tracking the 7.9 MB icon source image; it is only needed when regenerating the app icons.
+- Run the C test suite under address and undefined behavior sanitizers, and check Rust formatting, in CI.
+
 ## v0.2.7
 
 - Reject a save when the file was written after the disk check, and still save when only its timestamp moved.

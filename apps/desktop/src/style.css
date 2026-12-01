@@ -33,7 +33,6 @@ button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px
 button.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 svg { flex: none; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 
 .app {
   display: grid;

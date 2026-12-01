@@ -16,6 +16,24 @@ permissions:
   contents: read
 
 jobs:
+  sanitizers:
+    name: C sanitizers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test the C core and CLI with address and undefined behavior checks
+        env:
+          ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          cmake -S . -B build/sanitize -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build/sanitize --parallel
+          ctest --test-dir build/sanitize --output-on-failure
+
   native:
     if: github.event_name != 'workflow_dispatch' || inputs.release_run_id == ''
     name: ${{ matrix.platform }}
@@ -56,6 +74,9 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Set up Rust
         run: rustup update stable && rustup default stable
+      - name: Check Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
