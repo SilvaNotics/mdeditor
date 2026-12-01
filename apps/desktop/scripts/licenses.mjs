@@ -43,5 +43,5 @@ while (pending.length > 0) {
   }
 }
 
-writeFileSync(join(app, '../../third_party/DEPENDENCIES.txt'),
+writeFileSync(join(app, '../../third_party/licenses/DEPENDENCIES.txt'),
   'MDEditor third-party dependency notices\n\n' + notices.sort().join('\n\n' + '='.repeat(72) + '\n\n') + '\n');

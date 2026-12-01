@@ -34,7 +34,7 @@ def package(include_installer: bool):
     output = ROOT / 'build' / 'packages'
     output.mkdir(parents=True, exist_ok=True)
 
-    notices = ROOT / 'third_party' / 'DEPENDENCIES.txt'
+    notices = ROOT / 'third_party' / 'licenses' / 'DEPENDENCIES.txt'
     if not notices.is_file():
         raise SystemExit('Dependency notices are missing. Build with the Tauri CLI first.')
 
