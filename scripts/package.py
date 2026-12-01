@@ -66,6 +66,9 @@ def package(include_installer: bool):
                 (marker, marker.name),
                 (ROOT / 'LICENSE.md', 'licenses/MDEditor-LICENSE.md'),
             ]
+            notice = ROOT / 'NOTICE.md'
+            if notice.is_file():
+                files.append((notice, 'licenses/NOTICE.md'))
             files.extend((path, f'licenses/{path.name}') for path in sorted(notices.parent.glob('*.*')))
             if system == 'windows':
                 archive = Path(staging) / f'{name}.zip'

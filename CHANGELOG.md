@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 — 2026-12-02
 
 - Open a Markdown file with the editor from outside it: `mdeditor-desktop notes.md`, dragging a file onto the executable, or picking MDEditor in the system "Open with" menu now opens that note in a permanent tab instead of an empty window. The selected path is validated by the C core (regular files only), Windows and Linux read it from the command line, and macOS takes it from the system open event, including when the app is already running.
 - Keep one running window. Launching the editor again — dropping another note on the executable or using "Open with" on a second file — forwards the file to the window that is already open, loads it in a permanent tab, and brings that window forward, rather than starting a second process and window.
@@ -9,6 +9,7 @@
 - Let the strip narrow its tabs. Every open note used to keep its full width until the strip ran off the bar; tabs now shrink in step as more open, stop at a readable 5.5rem, and scroll inside the strip after that, so the plus button and window controls never move.
 - Drop the list mark in front of task items in Live preview, and pull the reading-mode checkbox back into the list indent so the task text sits on the same column as ordinary list text.
 - Let a document style itself. A `<style>` block, or a `style` attribute on inline HTML, is filtered by a small sanitiser built on `css-tree`: only typographic and box properties with plain values survive, `body`/`:root` selectors are scoped to the note, and `url(...)`, positioning, `@import`, and `@font-face` are dropped, so a note cannot restyle the editor or its panels.
+- Fix clicks under a rendered block landing one line late. CodeMirror measures a block widget by its border box, but the widget's spacing was a margin, which the browser paints and the height map does not count, so a click below a code block or table resolved to the following line; the spacing is padding now and the caret lands where the pointer is.
 
 ## v0.2.13
 

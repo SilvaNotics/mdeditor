@@ -77,7 +77,8 @@ pub fn argument_path(arguments: &[String]) -> Option<PathBuf> {
         .map(|argument| CString::new(argument.as_str()).ok())
         .collect::<Option<_>>()?;
     let pointers: Vec<*const c_char> = arguments.iter().map(|argument| argument.as_ptr()).collect();
-    let mut path = vec![0u8; 32_768];
+    // Windows allows paths of 32767 UTF-16 units, which can exceed 32 KiB once encoded as UTF-8.
+    let mut path = vec![0u8; 131_072];
     let found = unsafe {
         mdeditor_open_argument(
             pointers.len() as c_int,

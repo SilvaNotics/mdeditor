@@ -17,7 +17,8 @@ type OpenWorkspace = Mutex<Option<Workspace>>;
 /// The file named on the command line, taken once by the page when it starts.
 type StartupPath = Mutex<Option<PathBuf>>;
 
-/// Files handed to the application after it started (macOS "Open With"), waiting for the page.
+/// Files handed to the application after it started (macOS "Open With", or a second launch on
+/// Windows and Linux), waiting for the page.
 #[derive(Default)]
 struct PendingFiles(Mutex<Vec<OpenedFile>>);
 
@@ -350,8 +351,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("failed to build MDEditor");
     app.run(|app, event| {
-        // macOS delivers documents to a running application as an "open document" event. The app
-        // is not single-instance, so Windows and Linux open the file from their own command line.
+        // macOS delivers documents to a running application as an "open document" event; Windows
+        // and Linux reach the same page through the single-instance callback above.
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = event {
             let app = app.clone();

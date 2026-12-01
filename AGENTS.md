@@ -6,8 +6,8 @@ them as rules, not suggestions.
 ## Delivery bar
 
 1. **Never report work you did not do.** Before writing a summary, run and read the output of
-   `git status --short`, `git diff`, `npx vitest run`, `npx tsc --noEmit`, `npm run build`.
-   One round in this repo shipped a detailed description of changes that had never been written —
+   `git status --short`, `git diff`, `npx vitest run`, `npx tsc --noEmit`, `npm run build`. One round
+   in this repo shipped a detailed description of changes that had never been written —
    `git status` was clean. That is fabrication and it is not acceptable.
 2. **Green tests do not mean the app works.** The release where all 59 frontend tests passed had a
    completely unstyled editor, a dead Source mode and imported themes that did nothing. Anything
@@ -20,24 +20,26 @@ them as rules, not suggestions.
    finding the real cause. Reproduce first, name the mechanism, then change the smallest thing that
    removes it.
 
-## Tauri CSP and inline styles (the worst trap here)
+## Build, test and verify
 
-- Never put an inline `<style>` or `<script>` block in `apps/desktop/index.html`. The Tauri build
-  folds inline blocks into `sha256` hashes in the CSP, and per the CSP spec **a hash or nonce makes
-  browsers ignore `'unsafe-inline'`**. The failure mode is not "my inline rules are dropped", it is
-  "every runtime style is dropped":
-  - the stylesheet `@codemirror/view` injects is discarded → `.cm-editor` falls back to
-    `display:block`, `.cm-scroller` to `overflow:visible`, the editor collapses to ~119px and
-    Source mode becomes unusable;
-  - everything JavaScript writes with `style.setProperty()` is discarded → custom and imported
-    Obsidian themes, `--files-width`, and every other token silently stop working.
-- Static first-frame rules live in `apps/desktop/public/boot.css` and are linked with
-  `<link rel="stylesheet" href="/boot.css" />`. Do not mention the literal `<style` string in
-  comments either, or `grep -c '<style' dist/index.html` gives a false positive.
-- Checks: `grep -c '<style' apps/desktop/dist/index.html` must be `0`, and in the running app
-  `[...document.querySelectorAll('style')].map((s) => s.sheet !== null)` must be all `true`.
+- Node, npm and cargo are set up through the `wsl` tool:
+  `export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"` for Node, and
+  `export PATH="$HOME/.cargo/bin:$PATH"` for cargo. From WSL, invoke Windows with
+  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <path>`.
+- Front-end checks, run in `apps/desktop`: `npx tsc --noEmit`, `npx vitest run`, `npm run build`.
+  C changes: `ctest --test-dir build --output-on-failure`. Rust changes: `cargo fmt --all -- --check`
+  and `cargo test` in `apps/desktop/src-tauri`.
+- **Windows exe**: the front end must already be built by WSL (`npm run build`); no Node is needed on
+  Windows. Copy the tree to a local disk (a UNC working directory makes cargo crawl), then run from a
+  `vcvars64.bat` shell: `cargo build --release --features custom-protocol` in
+  `apps/desktop/src-tauri`. Toolchain: Visual Studio 2026 Community with VC++ tools at
+  `D:\Program Files\Microsoft Visual Studio\18\Community`, Rust `stable-x86_64-pc-windows-msvc` in
+  `%USERPROFILE%\.cargo\bin`. The exe embeds `dist` at compile time, so a dist change needs a rebuild
+  (it is quick — the release profile is cached); confirm the embedded bundle with
+  `grep -ac "index-<hash>" mdeditor-desktop.exe`.
+- WSL can only build and test the Linux side (`cargo test` works; it needs `libwebkit2gtk-4.1-dev`).
 
-## Verify on the real surface
+### Verify on the real surface
 
 Ordered by trustworthiness:
 
@@ -86,6 +88,23 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   `document.scrollingElement.scrollHeight` equals the viewport height;
 - the file tree behaves the same through `.tree-scroll` (`flex:1; min-height:0; overflow:auto`).
 
+## Tauri CSP and inline styles (the worst trap here)
+
+- Never put an inline `<style>` or `<script>` block in `apps/desktop/index.html`. The Tauri build
+  folds inline blocks into `sha256` hashes in the CSP, and per the CSP spec **a hash or nonce makes
+  browsers ignore `'unsafe-inline'`**. The failure mode is not "my inline rules are dropped", it is
+  "every runtime style is dropped":
+  - the stylesheet `@codemirror/view` injects is discarded → `.cm-editor` falls back to
+    `display:block`, `.cm-scroller` to `overflow:visible`, the editor collapses to ~119px and
+    Source mode becomes unusable;
+  - everything JavaScript writes with `style.setProperty()` is discarded → custom and imported
+    Obsidian themes, `--files-width`, and every other token silently stop working.
+- Static first-frame rules live in `apps/desktop/public/boot.css` and are linked with
+  `<link rel="stylesheet" href="/boot.css" />`. Do not mention the literal `<style` string in
+  comments either, or `grep -c '<style' dist/index.html` gives a false positive.
+- Checks: `grep -c '<style' apps/desktop/dist/index.html` must be `0`, and in the running app
+  `[...document.querySelectorAll('style')].map((s) => s.sheet !== null)` must be all `true`.
+
 ## Layout and scrolling contract
 
 - `.app`: `position: fixed; inset: 0; overflow: hidden; display: grid`. Do not go back to
@@ -114,6 +133,13 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   press replaced the widget while a scrollbar was being grabbed inside it, so wide code blocks and
   tables could not be scrolled horizontally, and a link inside the widget never received its click.
   A drag emits no `click`; a plain click still enters the source.
+- The tab strip is one row of shrinking tabs: `.tab { flex: 0 1 auto; min-width: 5.5rem; max-width:
+  15rem }` with `overflow-x: auto` on `.tabs`, so the plus button and window controls never move. A
+  preview tab is `.tab[data-preview="true"] .tab-name > span:first-of-type { font-style: italic }`,
+  and both label spans share one indent so the name does not shift when the dot disappears.
+- The outline triangle lives inside the entry button (`.outline-arrow`), rotates with `transform`
+  under `[aria-expanded="true"]`, and animates over 140 ms. The empty arrow on leaf entries keeps
+  every label on the same column.
 
 ## Markdown, preview and themes
 
@@ -134,7 +160,14 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   forever.
 - Task checkbox indexes must come from the syntax tree (`apps/desktop/src/tasks.ts`), never from
   counting regex matches per line: a `- [ ]` indented into a code block shifts every later index, so
-  ticking one task edits another.
+  ticking one task edits another. In Live preview a task's `ListMark` and the space after it are
+  hidden, not replaced, so the checkbox does not sit behind a literal `-`.
+- Reading-mode task rows pull the checkbox into the list indent
+  (`.rendered li > input[type="checkbox"] { margin-inline-start: -1.4em }`) and drop the bullet, so
+  task text starts on the same column as ordinary list text.
+- Block widgets (`.live-widget-block`) take their vertical spacing as **padding**, never margin:
+  CodeMirror measures a block widget by its border box, so a margin is painted by the browser but
+  absent from the height map, and every click below the widget resolves one line late.
 - Fence labels use `languageName()` in `preview.ts` (`js` → JavaScript, `cpp` → C++, `yml` → YAML,
   unknown → capitalised). Do not put `text-transform` on the label; the corner shows the real name.
 - Diagrams come from Pele, not mermaid.js. The theme is injected as `--pele-*` declarations inside
@@ -143,8 +176,31 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - Imported Obsidian themes only supply part of the variables. Layer `obsidianDefaults` underneath
   first; values such as `--interactive-accent: hsl(var(--accent-h) …)` are only readable after the
   browser substitutes them.
+- Document styles (a `<style>` block or a `style` attribute) go through
+  `apps/desktop/src/document-css.ts`: selectors are scoped under `.rendered`, `body`/`html`/`:root`
+  are stripped, only typographic and box properties survive, and `url(`, `image-set(`, `expression(`,
+  `javascript:`, `--*` and backslashes are refused; only `@media` is recursed. CSP already allows
+  `style-src 'unsafe-inline'`, and the scope class lets the same rules serve Reading and Live widgets.
 - Known limitations, not bugs to fix: relative and anchor links do not navigate; tables and fenced
   code nested inside quotes or lists still render as source in Live preview.
+
+## Opening files, and a single instance
+
+- Windows and Linux deliver a file in `argv`; macOS delivers it as a system open event (and never
+  puts it in `argv`). `mdeditor_open_argument` in `src/files.c` is the one place that decides which
+  argument is a document (skips `argv[0]` and `-` options, requires an existing regular file and
+  valid UTF-8); `core::argument_path` only marshals strings to it, with a 128 KiB buffer because
+  Windows paths of 32767 UTF-16 units can exceed 32 KiB as UTF-8.
+- macOS: `RunEvent::Opened { urls }` is `#[cfg(macos)]`, and the event can arrive before the page's
+  listener exists. `main.rs` therefore both pushes the `OpenedFile` into `PendingFiles` and emits
+  `open-file`; the page registers the listener first, then calls `take_pending_files`, so an early
+  launch event is not lost and a late one is not applied twice (the tab is matched by file id).
+- `tauri-plugin-single-instance` keeps one process: a second launch's command line goes to the
+  callback in `main.rs`, which opens the path through `core::argument_path`, queues the result in
+  `PendingFiles`, emits `open-file`, and `unminimize`/`show`/`set_focus`es the main window. The
+  plugin's Linux side uses a session D-Bus connection, which every desktop provides.
+- A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
+  single click in the sidebar silently replaces the note the user asked to open.
 
 ## Releases and hand-off
 
@@ -156,26 +212,21 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - **The user wants the portable package on the desktop**, built locally. Do not send them to GitHub
   and do not wait for CI: build on Windows, then copy the folder to
   `C:\Users\<user>\Desktop\mdeditor-v<version>-windows-x86_64\` with `mdeditor-desktop.exe`,
-  an empty `.mdeditor-portable` marker and `licenses/` (the MDEditor licence plus every file in
-  `third_party/licenses/`, including the generated `DEPENDENCIES.txt`).
-- Local Windows build: copy the tree to a local disk (a UNC working directory makes cargo crawl),
-  then run from a `vcvars64.bat` shell:
-  `cargo build --release --features custom-protocol` in `apps/desktop/src-tauri`. The frontend must
-  already be built by WSL (`npm run build`); no Node is needed on Windows.
-  Toolchain: Visual Studio 2026 Community with VC++ tools at
-  `D:\Program Files\Microsoft Visual Studio\18\Community`, Rust `stable-x86_64-pc-windows-msvc` in
-  `%USERPROFILE%\.cargo\bin`.
+  an empty `.mdeditor-portable` marker and `licenses/` (the MDEditor licence, `NOTICE.md`, and every
+  file in `third_party/licenses/`, including the generated `DEPENDENCIES.txt`).
 - When the user does ask for a release: commit, annotate `v<version>`, push `main` and the tag, watch
   the tag run for all four builds plus the release job, then rewrite the desktop copy from the
   Windows zip so what they launch is byte-identical to the published artefact.
-- WSL can only build and test the Linux side (`cargo test` works; it needs `libwebkit2gtk-4.1-dev`).
+- The licence resources are wired in `apps/desktop/src-tauri/tauri.conf.json` (`bundle.resources`)
+  and `scripts/package.py`; `third_party/licenses/DEPENDENCIES.txt` is generated by
+  `node scripts/licenses.mjs` (there is no `npm run licenses`).
 
 ## Definition of done
 
 1. `git status --short` reviewed; every intended file listed, nothing accidental.
 2. `npx tsc --noEmit`, `npx vitest run`, `npm run build` green in `apps/desktop`; `ctest` green for C
    changes; `cargo fmt --all -- --check` and `cargo test` when Rust changed.
-3. The frontend rebuilt, the Windows executable rebuilt, the desktop folder refreshed.
+3. The front end rebuilt, the Windows executable rebuilt, the desktop folder refreshed.
 4. The claim in the summary backed by a measurement on the real surface, with the numbers quoted.
 5. `CHANGELOG.md`, `README.md` and `AGENTS.md` updated when behaviour or hard-won knowledge changed.
 6. Every instance the agent started is stopped; no scratch files outside `%TEMP%` or `build/`.
@@ -185,30 +236,14 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - The `bash` tool is Windows MSYS: no node, no python, and `git` refuses to work because of dubious
   ownership. It can run `powershell.exe`, but its working directory is the UNC path — a PowerShell
   script that calls `Start-Process` must `Set-Location` to a local path first.
-- Builds, tests and git go through the `wsl` tool after
-  `export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"` for node and
-  `export PATH="$HOME/.cargo/bin:$PATH"` for cargo. Invoke Windows from there with
-  `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <path>`.
+- `wsl` rewrites Windows paths in `command` to `/mnt/…`; a command that must pass a native Windows
+  path (PowerShell, `cmd.exe`, the Vite/Cargo tools on Windows) needs `translatePaths: false`.
 - WSL egress sometimes dies completely (`curl https://github.com` returns `000`) while Windows still
   has connectivity. Use Windows `git -c safe.directory='*'` with the proxy variables cleared
-  (`HTTP_PROXY= HTTPS_PROXY= ALL_PROXY=`); `curl` needs `--ssl-no-revoke`.
+  (`HTTP_PROXY= HTTPS_PROXY= ALL_PROXY=`); `curl` needs `--ssl-no-revoke`. Cargo over a stalled
+  Fastly connection may need `CARGO_HTTP_MULTIPLEXING=false CARGO_HTTP_TIMEOUT=30`.
 - Never write scratch files into the user's home directory. Use `%TEMP%` or `build/` (gitignored),
-  and `Stop-Process` any app instance you started.
-
-## Opening a file from outside the app
-
-- Windows and Linux deliver the file in `argv`; macOS delivers it as a system open event and never
-  puts it in `argv`. `mdeditor_open_argument` in `src/files.c` is the one place that decides which
-  argument is a document (skips `argv[0]` and `-` options, requires an existing regular file and
-  valid UTF-8); `core::argument_path` only marshals strings to it.
-- macOS: `RunEvent::Opened { urls }` is `#[cfg(macos)]`, and the event can arrive before the page's
-  listener exists. `main.rs` therefore both pushes the `OpenedFile` into `PendingFiles` and emits
-  `open-file`; the page registers the listener first, then calls `take_pending_files`, so an early
-  launch event is not lost and a late one is not applied twice.
-- `tauri-plugin-single-instance` keeps one process: a second launch's command line goes to the
-  callback in `main.rs`, which opens the path through `core::argument_path`, queues the result in
-  `PendingFiles`, emits `open-file` and focuses the main window. The page's listener plus
-  `take_pending_files` makes the early/late event race safe, exactly as on macOS.
-- A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
-  single click in the sidebar silently replaces the note the user asked to open.
-
+  and `Stop-Process` any app instance you started. A cleanup call that also contains `rm -rf` in the
+  same `wsl` command is rejected by the destructive-command guard; split it.
+- The user sometimes uses a different Windows account (`20448`) and a different desktop folder; the
+  portable marker and `licenses/` must travel with the exe.

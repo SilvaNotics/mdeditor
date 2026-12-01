@@ -242,7 +242,10 @@ svg { flex: none; }
 /* CodeMirror injects its own theme after this file, so the placeholder rule needs the extra class. */
 .cm-editor .cm-foldPlaceholder { margin-inline: .25rem; padding: 0 .2rem; border: 0; border-radius: .2rem; background: transparent; color: var(--muted); }
 .live-widget { white-space: normal; cursor: text; }
-.live-widget-block { margin: .3rem 0; }
+/* Block widgets are measured by their border box, so their vertical spacing has to be padding:
+   a margin is painted by the browser but missing from CodeMirror's height map, and every click
+   below the widget then lands a line too late. */
+.live-widget-block { padding-block: .3rem; }
 .live-widget img { vertical-align: middle; max-width: 100%; }
 .live-widget .katex-display { margin: .35em 0; }
 
