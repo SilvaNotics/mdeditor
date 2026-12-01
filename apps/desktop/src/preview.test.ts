@@ -64,6 +64,24 @@ test('loads images by absolute path and by https URL', async () => {
   expect(result.querySelectorAll('span.image-placeholder')).toHaveLength(0);
 });
 
+test('loads the percent-encoded Windows path the renderer emits', async () => {
+  // md4c writes backslashes from a link destination as %5C, so the drive colon is not followed by
+  // a literal separator and the sanitizer would otherwise read `E:` as an unknown scheme.
+  const loaded: string[] = [];
+  const png = new TextEncoder().encode('\x89PNG\r\n\x1a\n');
+  const result = await buildPreview(
+    '<p><img src="E:%5CPhotos%5CBackground%5Cbackground_image.png" alt="图片"></p>',
+    async (path) => {
+      loaded.push(path);
+      return png.slice().buffer;
+    },
+    signal(), diagrams,
+  );
+  expect(loaded).toEqual(['E:/Photos/Background/background_image.png']);
+  expect(result.querySelector('img')?.getAttribute('alt')).toBe('图片');
+  expect(result.querySelectorAll('span.image-placeholder')).toHaveLength(0);
+});
+
 test('exposes links without letting the webview navigate', async () => {
   const result = await buildPreview(
     '<p><a href="https://www.bilibili.com">bilibili</a> <a href="javascript:alert(1)">unsafe</a></p>',

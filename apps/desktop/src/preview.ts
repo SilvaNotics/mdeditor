@@ -169,8 +169,9 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
     event.keepAttr = false;
   } else if (event.attrName === 'src' && node.nodeName === 'IMG') {
     // A Windows path such as C:\pictures\a.png reads as an unknown `c:` scheme, so the
-    // sanitizer would drop it. Encode the colon; `imageSource` decodes it again.
-    event.attrValue = event.attrValue.replace(/^([a-zA-Z]):(?=[\\/])/, '$1%3A');
+    // sanitizer would drop it. Encode the colon; `imageSource` decodes it again. The renderer
+    // percent-encodes the backslashes, so the separator can also arrive as `%5C` or `%2F`.
+    event.attrValue = event.attrValue.replace(/^([a-zA-Z]):(?=%(?:5c|2f)|[\\/])/i, '$1%3A');
   }
 });
 
