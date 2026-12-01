@@ -1,6 +1,6 @@
 import { peleTheme, themedDiagram } from './diagram-theme';
 
-export type DiagramResult = { svg: string } | { error: string };
+type DiagramResult = { svg: string } | { error: string };
 export type RenderDiagrams = (sources: string[], signal: AbortSignal) => Promise<DiagramResult[]>;
 
 // Reuse the diagrams from the last successful preview if prose alone changed, but never across a

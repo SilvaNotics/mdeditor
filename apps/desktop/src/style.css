@@ -130,6 +130,10 @@ svg { flex: none; }
 .outline .sidebar-header h2 { padding: 0; }
 .outline .tree-scroll { padding-top: .5rem; }
 .outline-item { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
+.outline-row { display: flex; align-items: center; gap: .1rem; min-width: 0; }
+.outline-row > .tree-item { flex: 1; min-width: 0; width: auto; padding-inline: .35rem; }
+.outline-fold { flex: none; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: .25rem; background: transparent; color: var(--muted); font-size: .68rem; line-height: 1; cursor: pointer; }
+.outline-fold:hover { color: var(--accent); background: var(--hover); }
 .document-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .document-tools { display: flex; align-items: center; justify-content: space-between; min-width: 0; min-height: 2.6rem; gap: .4rem; padding: .2rem .65rem; border-bottom: 1px solid var(--border); }
 .breadcrumbs, .crumb, .document-actions, .modes { display: flex; align-items: center; gap: .28rem; }
@@ -143,7 +147,7 @@ svg { flex: none; }
 .editor-host, .cm-editor, .preview-scroll { height: 100%; }
 /* A pane keeps its own wheel and touch scrolling: when it reaches an end the gesture stops instead
    of chaining to the window and dragging the bar and the side panels along. */
-.cm-editor .cm-scroller, .preview-scroll, .file-list, .outline { overscroll-behavior: contain; }
+.cm-editor .cm-scroller, .preview-scroll, .tree-scroll, .outline { overscroll-behavior: contain; }
 .cm-editor .cm-scroller { font-family: var(--mono); font-size: .88rem; line-height: 1.65; }
 .cm-editor .cm-content { padding-block: .9rem; }
 .cm-editor .cm-line { padding-inline: .65rem; }
@@ -173,7 +177,10 @@ svg { flex: none; }
 .rendered mark { color: var(--text); background: color-mix(in srgb, var(--accent) 26%, transparent); padding: .05em .2em; border-radius: .15rem; }
 .rendered th { background: var(--panel); font-weight: 600; }
 .rendered code { font-family: var(--mono); background: var(--code); padding: .1em .25em; border-radius: .2rem; }
-.rendered pre { padding: .8rem; background: var(--code); overflow-x: auto; }
+.rendered pre { max-width: 100%; padding: .8rem; background: var(--code); overflow-x: auto; /* A scrollbar inherits its cursor from the box it scrolls, and the widget sets a text cursor, so the bar showed an I-beam while dragging. */ cursor: default; }
+/* A wide table scrolls on its own instead of widening the whole editor. */
+.table-scroll { max-width: 100%; margin-block: .9rem; overflow-x: auto; cursor: default; }
+.table-scroll > table { margin-block: 0; }
 .rendered pre code { padding: 0; }
 /* Fenced blocks carry the language and a copy action in their top-right corner. */
 .code-block { position: relative; margin-block: .9rem; }
@@ -200,7 +207,7 @@ svg { flex: none; }
 .rendered .katex-display { overflow: auto hidden; padding: .2rem; }
 .preview-error, .image-placeholder { color: var(--error); overflow-wrap: anywhere; }
 .editor-host[data-mode="live"] .cm-scroller { font-family: inherit; font-size: 1rem; }
-.editor-host[data-mode="live"] .cm-content { padding: 1rem clamp(1rem, 5vw, 3rem) 2.5rem; max-width: 58rem; margin-inline: auto; }
+.editor-host[data-mode="live"] .cm-content { padding: 1rem clamp(1rem, 5vw, 3rem) 2.5rem; max-width: 58rem; margin-inline: auto; /* CodeMirror makes the content flex-shrink:0, so a narrow pane left it wider than the viewport and the whole editor scrolled sideways. */ flex-shrink: 1; min-width: 0; }
 .editor-host[data-mode="live"] .cm-line { padding-inline: 0; }
 .live-heading-1, .live-heading-2, .live-heading-3, .live-heading-4, .live-heading-5, .live-heading-6 { font-weight: 700; }
 .live-heading-1 { font-size: 1.95em; }
@@ -217,6 +224,13 @@ svg { flex: none; }
 .live-syntax { color: var(--muted); }
 .live-marker { color: var(--accent); }
 .live-task { margin: 0 .3em 0 0; vertical-align: baseline; cursor: pointer; accent-color: var(--accent); }
+/* The arrow sits in the gutter instead of the text flow, so a heading lines up with its body text.
+   It is absolutely positioned, which also keeps narrow panes free of horizontal overflow. */
+.cm-editor .cm-line:has(.cm-fold-toggle) { position: relative; }
+.cm-fold-toggle { position: absolute; inset-block-start: 50%; inset-inline-start: -1rem; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; height: 1.05rem; padding: 0; border: 0; border-radius: .25rem; background: transparent; color: var(--muted); font-size: .72em; line-height: 1; cursor: pointer; opacity: .5; }
+.cm-fold-toggle:hover, .cm-fold-toggle:focus-visible { opacity: 1; color: var(--accent); background: var(--hover); }
+/* CodeMirror injects its own theme after this file, so the placeholder rule needs the extra class. */
+.cm-editor .cm-foldPlaceholder { margin-inline: .25rem; padding: 0 .2rem; border: 0; border-radius: .2rem; background: transparent; color: var(--muted); }
 .live-widget { white-space: normal; cursor: text; }
 .live-widget-block { margin: .3rem 0; }
 .live-widget img { vertical-align: middle; max-width: 100%; }

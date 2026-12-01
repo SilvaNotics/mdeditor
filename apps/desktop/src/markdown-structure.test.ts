@@ -43,3 +43,10 @@ describe('Markdown presentation', () => {
     expect(state.doc.toString()).toBe(doc);
   });
 });
+
+it('parses ==highlight== as a mark span', () => {
+  const tree = markdownSupport.language.parser.parse('前 ==重点== 后');
+  const names: string[] = [];
+  tree.iterate({ enter(node) { if (node.name === 'MarkSpan') names.push(node.name); } });
+  expect(names.length).toBe(1);
+});

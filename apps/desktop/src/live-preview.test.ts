@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
-import { expect, test } from 'vitest';
+import type { EditorView } from '@codemirror/view';
+import { expect, test, vi } from 'vitest';
 import { liveDecorations, type RenderMarkup } from './live-preview';
 import { markdownSupport } from './markdown-structure';
 
@@ -46,4 +48,32 @@ test('keeps one checkbox per task instead of a checkbox next to a bullet', () =>
   });
   // Two task checkboxes and a single bullet for the plain item.
   expect(widgets.sort()).toEqual(['checked', 'unchecked', '•']);
+});
+
+test('keeps a rendered link and a code toolbar clickable inside a widget', () => {
+  const doc = '# Title\n\n<div class="note">Body</div>\n\nend';
+  const state = parsed(EditorState.create({ doc, extensions: [markdownSupport] }));
+  let widget: { toDOM(view: EditorView): HTMLElement } | undefined;
+  liveDecorations(state, noRender).between(0, doc.length, (from, to, value) => {
+    if (value.spec.widget && to > from) widget = value.spec.widget as { toDOM(view: EditorView): HTMLElement };
+  });
+  expect(widget).toBeDefined();
+
+  const dispatch = vi.fn();
+  const view = { posAtDOM: () => 0, dispatch, focus: () => {}, requestMeasure: () => {} } as unknown as EditorView;
+  const container = widget!.toDOM(view);
+  container.innerHTML = '<a data-href="https://example.com">link</a><div class="code-block-tools"><button>copy</button></div><p>body</p>';
+
+  // The link and the toolbar keep the pointer so their own click handlers can run.
+  container.querySelector('a')!.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }));
+  container.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }));
+  expect(dispatch).not.toHaveBeenCalled();
+
+  // Pressing the widget must not move the caret, otherwise grabbing a scrollbar swaps it for source.
+  container.querySelector('p')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, cancelable: true }));
+  expect(dispatch).not.toHaveBeenCalled();
+
+  // A real click inside the widget still enters the source.
+  container.querySelector('p')!.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0, cancelable: true }));
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });

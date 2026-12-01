@@ -26,7 +26,26 @@ const math: MarkdownConfig = {
   }],
 };
 
-export const markdownSupport = markdown({ base: markdownLanguage, extensions: math, completeHTMLTags: false });
+const highlight: MarkdownConfig = {
+  defineNodes: ['MarkSpan'],
+  parseInline: [{
+    name: 'MarkSpan',
+    after: 'Escape',
+    parse(context, next, start) {
+      if (next !== 61 || context.char(start + 1) !== 61) return -1;
+      const opening = start + 2;
+      for (let end = opening; end < context.end; end++) {
+        if (context.char(end) === 92) { end++; continue; }
+        if (context.char(end) !== 61 || context.char(end + 1) !== 61) continue;
+        if (end === opening) return -1;
+        return context.addElement(context.elt('MarkSpan', start, end + 2));
+      }
+      return -1;
+    },
+  }],
+};
+
+export const markdownSupport = markdown({ base: markdownLanguage, extensions: [math, highlight], completeHTMLTags: false });
 
 export interface Heading {
   from: number;

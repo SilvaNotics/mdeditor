@@ -51,12 +51,11 @@ class RichWidget extends WidgetType {
     container.className = `rendered live-widget${this.block ? ' live-widget-block' : ''}`;
     container.textContent = this.source;
     container.title = 'Click to edit Markdown';
-    container.addEventListener('mousedown', (event) => {
-      if (event.button !== 0 || (event.target instanceof Element && event.target.closest('summary'))) return;
-      // The code block's copy button lives in this widget. Moving the cursor here would swap the
-      // widget back to source before the click lands, so its own controls keep the pointer.
-      if (event.target instanceof Element && event.target.closest('.code-block-tools')) return;
-      event.preventDefault();
+    // The caret only moves on a real click. Moving it on mousedown swapped the widget for its source
+    // the moment the horizontal scrollbar of a wide code block or table was grabbed, so the bar could
+    // never be dragged; a drag produces no click, while clicking the text still enters the source.
+    container.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('.code-block-tools, a[data-href], summary')) return;
       const position = view.posAtDOM(container);
       view.dispatch({ selection: EditorSelection.cursor(position), scrollIntoView: true });
       view.focus();
@@ -134,7 +133,7 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
       if (!active && fullLines && node.parent?.type.isTop) rich(first.from, to, true);
       return false;
     }
-    if (name === 'Image' || name === 'MathSpan') {
+    if (name === 'Image' || name === 'MathSpan' || name === 'MarkSpan') {
       if (!active) {
         if (fullLines && node.parent?.parent?.type.isTop) rich(first.from, to, true);
         else if (first.number === last.number) rich(from, to, false);

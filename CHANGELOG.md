@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.2.13
+
+- Fold a heading to its content from the editor: every heading in Live preview and Source mode carries an arrow that collapses the section down to the next heading of the same or higher level, leaving an ellipsis. Fenced code keeps its own fold controls.
+- Line headings up with their body text. The fold arrow sat in the text flow and pushed every heading one glyph to the right; it is now absolutely positioned in the left gutter, so a heading starts on the same column as the paragraph under it, including when the pane narrows.
+- Give the outline a tree: entries nest by heading level, an arrow collapses or expands a branch, and clicking an entry still jumps to that heading (double-click, so the single click stays free for collapsing).
+- Narrow the page with the sidebars. CodeMirror pins the content to `flex-shrink: 0`, so the live pane kept its 51rem body width and the whole editor scrolled sideways once the middle column dropped below it; the content now shrinks with the column, while code blocks keep scrolling inside themselves and never wrap.
+- Wrap tables in a horizontal scroller of their own, so a wide table no longer widens the editor either. Reading mode gets the same wrapper.
+- Open rendered links on a plain click, in both Reading and Live preview. A link inside a rendered
+  block used to swallow the press that entered the source, so it never got the click it needed.
+- Move the caret on a click instead of on the press. Grabbing the horizontal scrollbar of a wide
+  code block or table started a caret move, which swapped the block back for Markdown while the
+  bar was still being dragged, so the scrollbar could not be used at all.
+- Remove the last dead code left over from the window chrome work: the unused `linkAt()` helper and a `.file-list` selector that no component has used since the tree became `.tree-scroll`.
+- Add `AGENTS.md`, which records how the interface broke for four releases (an inline style block quietly disabling every runtime stylesheet through the CSP) and how to verify this app for real.
+- Render `==highlight==` as `<mark>`, in Reading and Live preview. The parser has no such span, so the
+  inline grammar gains a `MarkSpan` and the preview completes the literal delimiters, leaving code,
+  links and raw HTML untouched.
+- Name the language of a fence the way the language is written (`js` → JavaScript, `cpp` → C++,
+  `yml` → YAML, unknown infos capitalised) instead of echoing whatever the fence said.
+- Show a default cursor over a scrollable code block or table: a scrollbar inherits the cursor of its
+  box, so the horizontal bar of a rendered block looked like a text caret.
+- Sort the notices: the license texts now live in `third_party/licenses/` beside a
+  `third_party/README.md` that names each component, and the bundle copies that folder as `licenses/`.
+- Rewrite the README around what the editor does today, and expand `AGENTS.md` into the full workflow,
+  verification route, layout contract and release checklist.
+
 ## v0.2.12
 
 - Stop the first-frame stylesheet from breaking the app. The boot colours were an inline style block, and the bundler hashes inline blocks into the content security policy; a hash makes browsers ignore `'unsafe-inline'`, so every style applied at runtime was dropped — CodeMirror's own theme (which is why the editor and Source mode collapsed) and the theme variables written from JavaScript (which is why imported and custom themes stopped changing anything). The rules now live in `apps/desktop/public/boot.css` and no inline block is left in the document.

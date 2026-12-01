@@ -17,6 +17,7 @@ import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
 import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
 import { FileTree, workspaceParts, type FileInfo, type Folder, type OpenedFile } from './workspace';
 import { collectHeadings, type Heading } from './markdown-structure';
+import { outlineRows, outlineTree } from './outline';
 import { livePreview } from './live-preview';
 import { Autosave } from './autosave';
 import { SettingsDialog, useSettings, type SettingsState } from './settings';
@@ -115,6 +116,7 @@ function App({ settings }: { settings: SettingsState }) {
   const dockedOutlineWidth = Math.min(limit, outlineWidth ?? Math.round(Math.max(160, Math.min(224, viewport * 0.16))));
   const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
   const [readingHeadings, setReadingHeadings] = useState<ReadingHeading[]>([]);
+  const [collapsedOutline, setCollapsedOutline] = useState<ReadonlySet<string>>(() => new Set());
   const reading = active.mode === 'reading';
   const position = active.state.selection.main.head;
   const document = active.state.doc;
@@ -124,6 +126,14 @@ function App({ settings }: { settings: SettingsState }) {
   const activeParts = active.file && folder ? workspaceParts(folder.path, active.file.path) : null;
   const sourceHeadings = outline?.tab === active ? outline.headings : [];
   const headings = reading ? readingHeadings : sourceHeadings;
+  // Collapsing an outline entry hides what it contains, so the outline follows the document's own
+  // hierarchy instead of printing a flat list with indentation.
+  const outlineRowsHere = outlineRows(outlineTree<Heading | ReadingHeading>(headings), collapsedOutline);
+  const toggleOutline = (path: string) => setCollapsedOutline((current) => {
+    const next = new Set(current);
+    if (next.has(path)) next.delete(path); else next.add(path);
+    return next;
+  });
   const currentHeading = !reading && sourceHeadings.find((heading, index) =>
     heading.from <= position && (sourceHeadings[index + 1]?.from ?? Infinity) > position);
   const saveStatus = t(active.autosave.writing ? 'saving' : active.autosave.error ? 'saveFailed'
@@ -134,6 +144,9 @@ function App({ settings }: { settings: SettingsState }) {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+
+  // A different document has its own structure, so outline folds do not carry over.
+  useEffect(() => { setCollapsedOutline(new Set()); }, [active]);
 
   useLayoutEffect(() => {
     if (reading || !editorHost.current) return;
@@ -348,15 +361,13 @@ function App({ settings }: { settings: SettingsState }) {
       void invoke('open_external', { url }).catch((error) => setFileError(String(error)));
     };
     const linkIn = (target: EventTarget | null) => target instanceof Element ? target.closest('a[data-href]') : null;
-    // Reading has no source to edit around the link, so a plain click opens it there; live preview
-    // keeps the modifier so a click can still place the cursor inside the link's text.
+    // A rendered link is a finished element, so a plain click opens it. Links still being edited in
+    // live preview are `.live-link` spans in the text, and those keep the modifier.
     const click = (event: MouseEvent) => {
       const anchor = linkIn(event.target);
       if (anchor) {
-        if (reading || event.ctrlKey || event.metaKey) {
-          event.preventDefault();
-          open(linkTarget(anchor.getAttribute('data-href')));
-        }
+        event.preventDefault();
+        open(linkTarget(anchor.getAttribute('data-href')));
         return;
       }
       const live = event.target instanceof Element ? event.target.closest('.live-link[data-href]') : null;
@@ -372,7 +383,7 @@ function App({ settings }: { settings: SettingsState }) {
       window.document.removeEventListener('click', click, true);
       window.document.removeEventListener('keydown', keydown, true);
     };
-  }, [reading]);
+  }, []);
 
   // The tab strip doubles as the window frame, so the taskbar and the window switcher take the
   // document name from the page title.
@@ -587,12 +598,20 @@ function App({ settings }: { settings: SettingsState }) {
           width={dockedOutlineWidth} limit={limit} onResize={setOutlineWidth} />}
         <header className="sidebar-header"><ListTree size={15} aria-hidden="true" /><h2>{t('outline')}</h2>
         </header>
-        <div className="tree-scroll">{headings.length ? <ul className="tree-list">
-          {headings.map((heading, index) => <li key={'from' in heading ? heading.from : index}>
+        <div className="tree-scroll">{outlineRowsHere.length ? <ul className="tree-list outline-list">
+          {outlineRowsHere.map(({ heading, depth, path, hasChildren }) => <li key={path} className="outline-row"
+            style={{ paddingInlineStart: `${0.35 + depth * 0.7}rem` }}
+            onDoubleClick={(event) => { if ((event.target as Element).closest('.outline-fold')) return; jump(heading); }}>
+            {hasChildren
+              ? <button type="button" className="outline-fold" aria-expanded={!collapsedOutline.has(path)}
+                aria-label={collapsedOutline.has(path) ? t('expandSection') : t('collapseSection')}
+                title={collapsedOutline.has(path) ? t('expandSection') : t('collapseSection')}
+                onClick={() => toggleOutline(path)}>{collapsedOutline.has(path) ? '▸' : '▾'}</button>
+              : <span className="outline-fold" aria-hidden="true" />}
             <button className="tree-item outline-item" disabled={working} aria-current={!reading && currentHeading === heading ? 'location' : undefined}
-              style={{ paddingInlineStart: `${0.65 + (heading.level - 1) * 0.55}rem` }}
               aria-label={t('outlineHeading', { level: heading.level, name: heading.label || t('untitledHeading') })}
-              title={heading.label} onClick={() => jump(heading)}>{heading.label || t('untitledHeading')}</button>
+              title={t('jumpToHeading')}
+              onClick={() => { if (hasChildren) toggleOutline(path); }}>{heading.label || t('untitledHeading')}</button>
           </li>)}
         </ul> : <p className="tree-hint">{t('noHeadings')}</p>}</div>
       </aside>}

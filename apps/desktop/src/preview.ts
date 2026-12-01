@@ -60,6 +60,24 @@ async function copyText(text: string): Promise<boolean> {
   return copied;
 }
 
+/**
+ * Fence infos are typed the way a keyboard reaches for them (`js`, `py`, `cpp`); the corner shows
+ * the name the language is actually written with.
+ */
+const languageNames: Record<string, string> = {
+  bash: 'Bash', c: 'C', cmake: 'CMake', cpp: 'C++', css: 'CSS', go: 'Go', html: 'HTML',
+  java: 'Java', javascript: 'JavaScript', js: 'JavaScript', json: 'JSON', makefile: 'Makefile',
+  md: 'Markdown', mermaid: 'Mermaid', powershell: 'PowerShell', ps1: 'PowerShell', py: 'Python',
+  python: 'Python', rust: 'Rust', sh: 'Shell', shell: 'Shell', sql: 'SQL', ts: 'TypeScript',
+  tsx: 'TypeScript', typescript: 'TypeScript', xml: 'XML', yaml: 'YAML', yml: 'YAML',
+};
+
+function languageName(language: string) {
+  const known = languageNames[language.toLowerCase()];
+  if (known) return known;
+  return language.charAt(0).toUpperCase() + language.slice(1);
+}
+
 /** Puts the language and a copy action in the top-right corner of a fenced block. */
 function addCodeTools(pre: HTMLElement, language: string | undefined, options: PreviewOptions) {
   const wrapper = document.createElement('div');
@@ -69,7 +87,7 @@ function addCodeTools(pre: HTMLElement, language: string | undefined, options: P
   if (language) {
     const name = document.createElement('span');
     name.className = 'code-language';
-    name.textContent = language;
+    name.textContent = languageName(language);
     tools.append(name);
   }
   const copy = options.copyLabel ?? 'Copy';
@@ -145,10 +163,39 @@ export function linkTarget(value: string | null | undefined): string | null {
   return /^(?:https?:\/\/|mailto:)/i.test(url) ? url : null;
 }
 
-/** The link a click landed on, so the app can open it outside the webview. */
-export function linkAt(target: EventTarget | null): string | null {
-  const element = target instanceof Element ? target.closest('a[data-href]') : null;
-  return linkTarget(element?.getAttribute('data-href'));
+/**
+ * Completes `==text==` into `<mark>`. md4c renders CommonMark plus GFM, and neither dialect has a
+ * highlight span, so the syntax is finished here — never inside code, links or math, where the
+ * equals signs are content.
+ */
+const HIGHLIGHT = /==(?=\S)([^=\n]*?\S)==/g;
+
+function markHighlights(root: ParentNode) {
+  const walker = document.createTreeWalker(root as Node, NodeFilter.SHOW_TEXT);
+  const texts: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = (node as Text).nodeValue;
+    if (value && value.includes('==')) texts.push(node as Text);
+  }
+  for (const text of texts) {
+    if (text.parentElement?.closest('code, pre, a, kbd, samp, var, script, style, x-equation')) continue;
+    const value = text.nodeValue ?? '';
+    HIGHLIGHT.lastIndex = 0;
+    let match = HIGHLIGHT.exec(value);
+    if (!match) continue;
+    const fragment = document.createDocumentFragment();
+    let index = 0;
+    while (match) {
+      if (match.index > index) fragment.append(value.slice(index, match.index));
+      const mark = document.createElement('mark');
+      mark.textContent = match[1] ?? '';
+      fragment.append(mark);
+      index = match.index + match[0].length;
+      match = HIGHLIGHT.exec(value);
+    }
+    fragment.append(value.slice(index));
+    text.replaceWith(fragment);
+  }
 }
 
 function addError(node: Element, error: unknown) {
@@ -202,6 +249,8 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     ALLOW_ARIA_ATTR: false,
   });
 
+  markHighlights(fragment);
+
   // The renderer tags its own checkboxes. Keeping that class lets the toggle below bind to them
   // only, so a checkbox written into the document as raw HTML can never shift the task index.
   const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
@@ -217,7 +266,14 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
   });
 
   // Links stay links, but the href is parked in data-href so the webview never navigates: the app
-  // opens the address in the system browser instead (see linkAt).
+  // opens the address in the system browser instead (see the click handler in main.tsx).
+  // Wide tables get their own horizontal scroller so they stop widening the whole editor.
+  for (const table of Array.from(fragment.querySelectorAll('table'))) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-scroll';
+    table.replaceWith(wrapper);
+    wrapper.append(table);
+  }
   for (const anchor of fragment.querySelectorAll('a[href]')) {
     const target = linkTarget(anchor.getAttribute('href'));
     anchor.removeAttribute('href');

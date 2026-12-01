@@ -175,7 +175,9 @@ test('preserves supported inline and block HTML while dropping document-controll
   expect(result.querySelector('sup')?.textContent).toBe('2');
   expect(result.querySelector('td')?.colSpan).toBe(2);
   expect(result.querySelector('a')?.textContent).toBe('reference');
-  expect(result.querySelector('script, style, iframe, svg, form, button, [id], [style], [class], [onclick], [href], [target], [autofocus]')).toBeNull();
+  expect(result.querySelector('script, style, iframe, svg, form, button, [id], [style], [onclick], [href], [target], [autofocus]')).toBeNull();
+  // The only class the sanitizer may keep is the table scroller it adds itself.
+  expect([...result.querySelectorAll('[class]')].map((element) => element.className)).toEqual(['table-scroll']);
   expect(result.querySelectorAll('input')).toHaveLength(1);
   expect(result.querySelector('input[disabled]:checked')).not.toBeNull();
 });
@@ -214,7 +216,7 @@ test('marks a fence with its language and offers a copy action', async () => {
   const blocks = result.querySelectorAll('.code-block');
   // The diagram became an image, so only the two real code blocks are wrapped.
   expect(blocks).toHaveLength(2);
-  expect(blocks[0]!.querySelector('.code-language')?.textContent).toBe('rust');
+  expect(blocks[0]!.querySelector('.code-language')?.textContent).toBe('Rust');
   expect(blocks[1]!.querySelector('.code-language')).toBeNull();
   const copy = blocks[0]!.querySelector('button.code-copy');
   expect(copy?.getAttribute('aria-label')).toBe('复制代码');
@@ -294,4 +296,30 @@ test('restores escaped pipes that Markdown keeps inside table cells', async () =
   expect(result.querySelector('td code')?.textContent).toBe('a | b');
   // Outside code spans the parser already unescaped it, so plain text is untouched.
   expect(result.querySelectorAll('td')[1]?.textContent).toBe('c \| d');
+});
+
+test('gives a table its own horizontal scroller so it cannot widen the editor', async () => {
+  const result = await buildPreview(
+    '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>',
+    async () => new ArrayBuffer(0),
+    signal(),
+    diagrams,
+  );
+  const table = result.querySelector('table');
+  expect(table?.parentElement?.className).toBe('table-scroll');
+  expect(result.querySelectorAll('.table-scroll table').length).toBe(1);
+});
+
+test('completes ==highlight== into a mark, but leaves code and links alone', async () => {
+  const result = await buildPreview(
+    '<p>前 ==重点== 后</p><p><code>==不是高亮==</code></p><p><a href="https://example.com">==链接==</a></p><p>a == b 不成对 ==</p>',
+    null,
+    signal(),
+    diagrams,
+  );
+  expect(result.querySelector('p mark')?.textContent).toBe('重点');
+  expect(result.querySelectorAll('mark').length).toBe(1);
+  expect(result.querySelector('code')?.textContent).toBe('==不是高亮==');
+  expect(result.querySelector('a')?.textContent).toBe('==链接==');
+  expect(result.querySelectorAll('p')[3]?.textContent).toBe('a == b 不成对 ==');
 });
