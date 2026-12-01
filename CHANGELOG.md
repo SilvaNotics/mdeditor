@@ -5,6 +5,8 @@
 - Open a note into a preview tab. A single click in the sidebar shows the file in italics, and the next single click replaces that tab instead of piling up one tab per file. Double-clicking the tab, double-clicking the file, or editing the document keeps the tab and turns its label upright, so only one transient tab exists at a time. A new note keeps the tab it opens beside.
 - Mark outline entries that have subheadings in bold, and drop the triangle beside them: clicking the entry already collapses or expands its branch, so the triangle was a second control for the same job. The editor's own fold arrows are unchanged.
 - Let the strip narrow its tabs. Every open note used to keep its full width until the strip ran off the bar; tabs now shrink in step as more open, stop at a readable 5.5rem, and scroll inside the strip after that, so the plus button and window controls never move.
+- Drop the list mark in front of task items in Live preview, and pull the reading-mode checkbox back into the list indent so the task text sits on the same column as ordinary list text.
+- Let a document style itself. A `<style>` block, or a `style` attribute on inline HTML, is filtered by a small sanitiser built on `css-tree`: only typographic and box properties with plain values survive, `body`/`:root` selectors are scoped to the note, and `url(...)`, positioning, `@import`, and `@font-face` are dropped, so a note cannot restyle the editor or its panels.
 
 ## v0.2.13
 

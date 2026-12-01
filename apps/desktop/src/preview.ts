@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import type { RenderDiagrams } from './diagrams';
+import { sanitizeDocumentCss, sanitizeInlineStyle } from './document-css';
 
 const loadMath = () => import('./math');
 const loadHighlighter = () => import('./code-highlight');
@@ -207,6 +208,14 @@ function addError(node: Element, error: unknown) {
 
 // Document classes may select a code language, but cannot opt into app UI styles.
 DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
+  if (event.attrName === 'style') {
+    // Documents may style themselves, but only through the property allowlist in document-css.ts;
+    // a value that styles nothing safe is dropped instead of being passed through.
+    const clean = sanitizeInlineStyle(event.attrValue);
+    if (clean) event.attrValue = clean;
+    else event.keepAttr = false;
+    return;
+  }
   if (event.attrName === 'class') {
     // The renderer's own task checkboxes are the only inputs the toggle may bind to, and its
     // class is the only way to tell them apart from a checkbox written as raw HTML.
@@ -242,12 +251,24 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
       'strong', 'em', 'del', 'b', 'i', 'u', 's', 'small', 'sub', 'sup', 'mark', 'kbd', 'samp', 'var',
       'abbr', 'cite', 'q', 'span', 'div', 'section', 'article', 'figure', 'figcaption', 'details', 'summary',
       'dl', 'dt', 'dd', 'pre', 'code', 'img', 'a', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr',
-      'th', 'td', 'input', 'x-equation',
+      'th', 'td', 'input', 'x-equation', 'style',
     ],
-    ALLOWED_ATTR: ['align', 'alt', 'checked', 'class', 'colspan', 'href', 'open', 'rowspan', 'src', 'start', 'title', 'type'],
+    ALLOWED_ATTR: ['align', 'alt', 'checked', 'class', 'colspan', 'href', 'open', 'rowspan', 'src', 'start', 'title', 'type', 'style'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
+
+  // A document's stylesheet is reduced to rules scoped under `.rendered` before it can reach the
+  // page. Plain text is safe to re-insert because sanitizeDocumentCss only emits selectors and
+  // declarations it kept.
+  for (const style of Array.from(fragment.querySelectorAll('style'))) {
+    const css = sanitizeDocumentCss(style.textContent ?? '');
+    if (!css) {
+      style.remove();
+      continue;
+    }
+    style.textContent = css;
+  }
 
   markHighlights(fragment);
 

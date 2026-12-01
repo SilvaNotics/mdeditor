@@ -50,6 +50,18 @@ test('keeps one checkbox per task instead of a checkbox next to a bullet', () =>
   expect(widgets.sort()).toEqual(['checked', 'unchecked', '•']);
 });
 
+test('hides the list mark of a task instead of printing it before the checkbox', () => {
+  const doc = '- [ ] open task\n- [x] done task\n- plain item\n\nend';
+  const state = parsed(EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownSupport] }));
+  const hidden: string[] = [];
+  liveDecorations(state, noRender).between(0, doc.length, (from, to, value) => {
+    if (!value.spec.widget && to > from) hidden.push(state.sliceDoc(from, to));
+  });
+  // The plain item's mark becomes the bullet widget; a task's mark is replaced by nothing, so both
+  // task lines lose "- " while the plain line keeps its bullet.
+  expect(hidden.filter((text) => text.startsWith('-'))).toEqual(['- ', '- ']);
+});
+
 test('keeps a rendered link and a code toolbar clickable inside a widget', () => {
   const doc = '# Title\n\n<div class="note">Body</div>\n\nend';
   const state = parsed(EditorState.create({ doc, extensions: [markdownSupport] }));

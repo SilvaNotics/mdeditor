@@ -182,6 +182,18 @@ test('preserves supported inline and block HTML while dropping document-controll
   expect(result.querySelector('input[disabled]:checked')).not.toBeNull();
 });
 
+test('applies a document stylesheet only inside the rendered body', async () => {
+  const result = await buildPreview(
+    '<style>p { color: teal } body { background: #000 }</style>' +
+    '<p style="color: teal; position: fixed">styled</p>',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelector('style')?.textContent)
+    .toBe('.rendered p { color:teal }\n.rendered { background:#000 }');
+  expect(result.querySelector('p')?.getAttribute('style')).toBe('color:teal');
+  expect(result.querySelector('p')?.textContent).toBe('styled');
+});
+
 test('routes document images through the bounded loader even when markup supplies a diagram class', async () => {
   const load = vi.fn().mockRejectedValue(new Error('fixture image unavailable'));
   const result = await buildPreview(

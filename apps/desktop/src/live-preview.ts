@@ -202,7 +202,15 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
     }
   } });
   for (const bullet of bullets) {
-    if (!taskLines.has(bullet.line)) marker(bullet.from, bullet.to, '•');
+    if (taskLines.has(bullet.line)) {
+      // A task shows a checkbox where the bullet would be, so the list mark and the space after it
+      // are hidden rather than replaced: skipping the bullet left the literal "-" before the box.
+      let to = bullet.to;
+      while (to < state.doc.length && /[ \t]/.test(state.doc.sliceString(to, to + 1))) to++;
+      hide(bullet.from, to);
+      continue;
+    }
+    marker(bullet.from, bullet.to, '•');
   }
   return Decoration.set(decorations, true);
 }

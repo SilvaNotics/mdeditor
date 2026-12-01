@@ -10,6 +10,7 @@ and inside the portable archive produced by `scripts/package.py`.
 | [Pele](https://github.com/thi-ng/umbrella) | 1.13 | MIT | `licenses/Pele-LICENSE.txt` |
 | [Highlight.js](https://highlightjs.org) | 11.11 | BSD-3-Clause | `licenses/Highlight.js-LICENSE.txt` |
 | [KaTeX](https://katex.org) fonts | 0.18 | SIL Open Font License 1.1 | `licenses/KaTeX-fonts-OFL.txt` |
+| [css-tree](https://github.com/csstree/csstree) | 3.2.1 | MIT | `licenses/CSS-Tree-LICENSE.txt` |
 | [Tauri asset protocol](https://tauri.app) snippets | 2 | MIT or Apache-2.0 | `licenses/Tauri-asset-plugin-MIT.txt`, `licenses/Tauri-asset-plugin-APACHE-2.0.txt` |
 
 MDEditor itself is Apache-2.0; the repository licence is [`LICENSE.md`](../LICENSE.md) at the root.
@@ -23,5 +24,5 @@ updates do not produce review noise.
 
 ```sh
 cd apps/desktop
-npm run licenses
+node scripts/licenses.mjs
 ```

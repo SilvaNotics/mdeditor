@@ -197,7 +197,9 @@ svg { flex: none; }
 .rendered input[type="checkbox"] { cursor: pointer; accent-color: var(--accent); }
 /* A task shows its checkbox instead of a bullet, the way GitHub renders it. */
 .rendered li:has(> input[type="checkbox"]) { list-style: none; }
-.rendered li > input[type="checkbox"] { margin-inline-end: .4rem; vertical-align: -.08em; }
+/* The box is pulled back into the list indent so the task text lines up with ordinary list items
+   instead of sitting one level deeper than the bullet of its own item. */
+.rendered li > input[type="checkbox"] { margin-inline-start: -1.4em; margin-inline-end: .4rem; vertical-align: -.08em; }
 .hljs-comment, .hljs-quote { color: var(--muted); }
 .hljs-keyword, .hljs-selector-tag, .hljs-meta { color: var(--syntax-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-doctag { color: var(--syntax-string); }

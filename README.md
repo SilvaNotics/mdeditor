@@ -101,8 +101,12 @@ links, images, and horizontal rules.
   Highlighting never reaches inside code spans, links, or raw HTML.
 - **HTML** such as `<kbd>`, `<sup>`, `<details>`, and tables passes through Live preview and Reading.
   The C core recognises HTML in the source, and the desktop preview filters the result to an
-  allowlist of elements and attributes. Scripts, embedded pages, and custom CSS are blocked, and CLI
-  HTML export escapes raw HTML instead.
+  allowlist of elements and attributes. Scripts and embedded pages are blocked, and CLI HTML export
+  escapes raw HTML instead.
+- **Document styles** let a note carry its own presentation. A `<style>` block, or a `style`
+  attribute on inline HTML, is filtered to typographic and box properties with plain values and
+  scoped to the note itself; `url(...)`, positioning, `@import`, and `@font-face` are dropped, so a
+  document cannot restyle the editor, overlay the window, or fetch resources.
 - **Math** uses `$...$` or `$$...$$`; a fenced `mermaid` block renders as a diagram. A `$` followed by
   a digit (`$5`) stays currency.
 - **Code fences** labelled with a language (`c`, `cpp`, `python`, `rust`, …, 27 in total) get syntax
