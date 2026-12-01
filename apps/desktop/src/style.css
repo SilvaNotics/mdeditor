@@ -27,6 +27,7 @@
 }
 [hidden] { display: none !important; }
 body { margin: 0; }
+html, body { height: 100%; overflow: hidden; }
 button, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 1px solid var(--border); border-radius: .45rem; background: var(--surface); padding: .42rem .7rem; font-size: .82rem; }
 button:hover:not(:disabled) { background: var(--hover); }
@@ -39,7 +40,11 @@ svg { flex: none; }
 .app {
   display: grid;
   grid-template-rows: 2.8rem minmax(0, 1fr) 1.65rem;
-  height: 100vh;
+  /* The window frame is fixed: only the panes inside `.shell` scroll. A percentage height keeps the
+     grid exactly as tall as the viewport, and `overflow: hidden` stops a tall pane from turning the
+     document itself into a scroller and dragging the bar and the side panels along. */
+  height: 100%;
+  overflow: hidden;
 }
 /* The top bar and the status bar span the window; only the body below the bar is split into panes. */
 .shell {
@@ -113,7 +118,7 @@ svg { flex: none; }
 .tree-item[aria-current] svg { color: inherit; }
 .tree-hint { color: var(--muted); font-size: .77rem; margin: .4rem .55rem; }
 
-.workspace { grid-area: work; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; position: relative; background: var(--surface); }
+.workspace { grid-area: work; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; position: relative; background: var(--surface); }
 .app[data-outline="true"] .workspace { grid-template-columns: minmax(0, 1fr) var(--outline-width); }
 .outline { border-inline-start: 1px solid var(--border); }
 .outline .sidebar-header { height: 2.6rem; border-bottom: 1px solid var(--border); padding-inline: .75rem; }
@@ -129,8 +134,11 @@ svg { flex: none; }
 .modes { border: 1px solid var(--border); border-radius: .4rem; gap: .05rem; padding: .12rem; background: var(--background); }
 .modes button { display: inline-flex; align-items: center; gap: .32rem; padding: .28rem .42rem; border: 0; border-radius: .26rem; background: transparent; color: var(--muted); font-size: .72rem; white-space: nowrap; }
 .modes button[aria-pressed="true"], .outline-toggle[aria-expanded="true"] { background: var(--panel); color: var(--accent); }
-.document-body { flex: 1; min-height: 0; position: relative; }
+.document-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .editor-host, .cm-editor, .preview-scroll { height: 100%; }
+/* A pane keeps its own wheel and touch scrolling: when it reaches an end the gesture stops instead
+   of chaining to the window and dragging the bar and the side panels along. */
+.cm-editor .cm-scroller, .preview-scroll, .file-list, .outline { overscroll-behavior: contain; }
 .cm-editor .cm-scroller { font-family: var(--mono); font-size: .88rem; line-height: 1.65; }
 .cm-editor .cm-content { padding-block: .9rem; }
 .cm-editor .cm-line { padding-inline: .65rem; }
