@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mapObsidianValues, obsidianMappings } from './obsidian-theme';
+import { mapObsidianValues, obsidianDefaults, obsidianMappings } from './obsidian-theme';
 
 const supports = (property: string, value: string) =>
   ['color', 'font-family', 'font-size', 'line-height'].includes(property) && !/url\(/.test(value);
@@ -41,5 +41,19 @@ it('keeps the token list unique and dependent on literal values only', () => {
     expect(property).toMatch(/^[a-z-]+$/);
     expect(variables.length).toBeGreaterThan(0);
     for (const variable of variables) expect(variable).not.toMatch(/^--/);
+  }
+});
+
+it('composes a partial theme over the Obsidian base palette', () => {
+  // Both modes must define the same names, or a theme would look different depending on the
+  // system appearance.
+  expect(Object.keys(obsidianDefaults.dark).sort()).toEqual(Object.keys(obsidianDefaults.light).sort());
+  for (const palette of [obsidianDefaults.light, obsidianDefaults.dark]) {
+    for (const name of ['background-primary', 'background-secondary', 'text-normal', 'code-background', 'background-modifier-border']) {
+      expect(palette[name]).toMatch(/^#|^rgb/);
+    }
+    // Themes commonly only set the HSL parts; the accent has to be derived from them.
+    expect(palette['interactive-accent']).toContain('var(--accent-h)');
+    expect(palette['accent-h']).toMatch(/^\d+$/);
   }
 });
