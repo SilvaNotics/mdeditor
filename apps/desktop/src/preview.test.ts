@@ -186,3 +186,74 @@ test('rejects markup over the preview budget before parsing it', async () => {
   expect(messages.previewTooLarge[0]).toBe(PREVIEW_TOO_LARGE);
   expect(MAX_PREVIEW_HTML_LENGTH).toBeLessThan(64 * 1024 * 1024);
 });
+
+test('marks a fence with its language and offers a copy action', async () => {
+  const result = await buildPreview(
+    '<pre><code class="language-rust">fn main() {}</code></pre><pre><code>plain</code></pre>' +
+    '<pre><code class="language-mermaid">flowchart LR\n A-->B</code></pre>',
+    null, signal(), diagrams, { copyLabel: '复制代码', copiedLabel: '已复制' },
+  );
+  const blocks = result.querySelectorAll('.code-block');
+  // The diagram became an image, so only the two real code blocks are wrapped.
+  expect(blocks).toHaveLength(2);
+  expect(blocks[0]!.querySelector('.code-language')?.textContent).toBe('rust');
+  expect(blocks[1]!.querySelector('.code-language')).toBeNull();
+  const copy = blocks[0]!.querySelector('button.code-copy');
+  expect(copy?.getAttribute('aria-label')).toBe('复制代码');
+  expect(result.querySelector('img.preview-diagram')).not.toBeNull();
+});
+
+test('copies the fence text and confirms it in place', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  try {
+    const result = await buildPreview(
+      '<pre><code class="language-c">int x = 1;</code></pre>', null, signal(), diagrams,
+      { copyLabel: 'Copy code', copiedLabel: 'Copied' },
+    );
+    const button = result.querySelector<HTMLButtonElement>('button.code-copy')!;
+    button.click();
+    await vi.waitFor(() => expect(button.dataset.copied).toBe('true'));
+    expect(writeText).toHaveBeenCalledWith('int x = 1;');
+    expect(button.getAttribute('aria-label')).toBe('Copied');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('lets a task be ticked from the preview and reports which one', async () => {
+  const toggled: number[] = [];
+  const result = await buildPreview(
+    '<ul><li><input type="checkbox" disabled> 未完成</li>' +
+    '<li><input type="checkbox" checked disabled> 已完成</li></ul><input type="text">',
+    null, signal(), diagrams, { onToggleTask: (index) => toggled.push(index) },
+  );
+  const boxes = result.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(boxes).toHaveLength(2);
+  expect(boxes[0]!.disabled).toBe(false);
+  expect(result.querySelector('input[type="text"]')).toBeNull();
+  // Activation behavior only runs for a connected element, which is how the app inserts it.
+  document.body.append(result);
+  try {
+    boxes[1]!.click();
+  } finally {
+    document.body.replaceChildren();
+  }
+  expect(toggled).toEqual([1]);
+});
+
+test('types an image by its bytes, so a misnamed screenshot still renders', async () => {
+  const types: string[] = [];
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = (blob: Blob) => { types.push(blob.type); return 'blob:sniffed'; };
+    static revokeObjectURL = () => {};
+  });
+  try {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]).buffer;
+    const result = await buildPreview('<p><img src="shot.png" alt="shot"></p>', async () => jpeg, signal(), diagrams);
+    expect(types).toEqual(['image/jpeg']);
+    expect(result.querySelector('img')?.getAttribute('src')).toBe('blob:sniffed');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

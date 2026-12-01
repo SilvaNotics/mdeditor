@@ -10,6 +10,7 @@ const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 /// absolute paths ("E:\Pictures\plot.png" or "/home/me/plot.png"), so those are read directly;
 /// the file still has to be a regular raster file within the size limit, and network shares and
 /// Windows device namespaces are refused because opening them can block or leave the machine.
+/// The bytes, not the file name, decide which format it is.
 pub fn read(directory: &Dir, source: &str) -> Result<Vec<u8>, String> {
     if source.is_empty() || source.chars().any(char::is_control) {
         return Err("Unsupported image path".into());
@@ -43,7 +44,7 @@ fn read_inside(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
     {
         return Err("Expected an image path inside the document directory".into());
     }
-    let extension = extension(Path::new(relative))?;
+    extension(Path::new(relative))?;
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -58,7 +59,7 @@ fn read_inside(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
     if !metadata.is_file() {
         return Err("Expected an image file no larger than 16 MiB".into());
     }
-    collect(file, metadata.len(), &extension)
+    collect(file, metadata.len())
 }
 
 fn read_absolute(path: &Path) -> Result<Vec<u8>, String> {
@@ -66,16 +67,16 @@ fn read_absolute(path: &Path) -> Result<Vec<u8>, String> {
     if text.starts_with("//") {
         return Err("Network shares are not supported for images".into());
     }
-    let extension = extension(path)?;
+    extension(path)?;
     let file = File::open(path).map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file() {
         return Err("Expected an image file no larger than 16 MiB".into());
     }
-    collect(file, metadata.len(), &extension)
+    collect(file, metadata.len())
 }
 
-fn collect(file: impl Read, length: u64, extension: &str) -> Result<Vec<u8>, String> {
+fn collect(file: impl Read, length: u64) -> Result<Vec<u8>, String> {
     if length > MAX_BYTES {
         return Err("Expected an image file no larger than 16 MiB".into());
     }
@@ -83,20 +84,31 @@ fn collect(file: impl Read, length: u64, extension: &str) -> Result<Vec<u8>, Str
     file.take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_BYTES || !matches_signature(extension, &bytes) {
+    if bytes.len() as u64 > MAX_BYTES || detected_format(&bytes).is_none() {
         return Err("Invalid or oversized image".into());
     }
     Ok(bytes)
 }
 
-fn matches_signature(extension: &str, bytes: &[u8]) -> bool {
-    match extension {
-        "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "jpg" | "jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
-        "gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => false,
+/// Identifies the format from the bytes rather than the file name.
+///
+/// Notes routinely save a screenshot as `shot.png` when the file is really a JPEG, and refusing it
+/// would hide a perfectly good image without making anything safer: the webview only ever gets
+/// raster data that starts with a known image signature.
+fn detected_format(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("png");
     }
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        return Some("jpeg");
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some("gif");
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some("webp");
+    }
+    None
 }
 
 #[cfg(all(test, unix))]
@@ -126,6 +138,22 @@ mod tests {
         ] {
             assert!(read(&dir, path).is_err(), "accepted {path}");
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn trusts_the_bytes_over_the_file_name() {
+        let root = std::env::temp_dir().join(format!(
+            "mdeditor-image-signature-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        // Screenshots are routinely saved with the wrong extension; the webview renders whatever
+        // the bytes are, so the name must not decide whether the image shows.
+        let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF";
+        fs::write(root.join("screenshot.png"), jpeg).unwrap();
+        let dir = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
+        assert_eq!(read(&dir, "screenshot.png").unwrap(), jpeg);
         fs::remove_dir_all(root).unwrap();
     }
 

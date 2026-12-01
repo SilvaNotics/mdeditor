@@ -17,6 +17,27 @@ class MarkerWidget extends WidgetType {
   }
 }
 
+class TaskWidget extends WidgetType {
+  constructor(readonly checked: boolean, readonly from: number) { super(); }
+  eq(widget: TaskWidget) { return widget.checked === this.checked && widget.from === this.from; }
+
+  toDOM(view: EditorView) {
+    const box: HTMLInputElement = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'live-task';
+    box.checked = this.checked;
+    box.setAttribute('aria-label', this.checked ? 'Completed task' : 'Open task');
+    box.addEventListener('mousedown', (event) => event.preventDefault());
+    box.addEventListener('click', (event) => {
+      event.preventDefault();
+      // The marker spans `[x]`, so the character inside the brackets is one place in.
+      view.dispatch({ changes: { from: this.from + 1, to: this.from + 2, insert: this.checked ? ' ' : 'x' } });
+      view.focus();
+    });
+    return box;
+  }
+}
+
 class RichWidget extends WidgetType {
   private readonly controllers = new WeakMap<HTMLElement, AbortController>();
 
@@ -166,7 +187,10 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
     if (name === 'QuoteMark') line(from, 'quote');
     if (!active && inlineMarks.has(name) && first.number === last.number) hide(from, to);
     if (!active && name === 'ListMark' && /^[*+-]$/.test(state.sliceDoc(from, to))) marker(from, to, '•');
-    if (!active && name === 'TaskMarker') marker(from, to, /x/i.test(state.sliceDoc(from, to)) ? '☑' : '☐');
+    if (!active && name === 'TaskMarker') {
+      // A real checkbox so a task can be ticked without leaving the live preview.
+      decorations.push(Decoration.replace({ widget: new TaskWidget(/x/i.test(state.sliceDoc(from, to)), from) }).range(from, to));
+    }
   } });
   return Decoration.set(decorations, true);
 }

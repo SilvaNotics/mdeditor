@@ -65,6 +65,8 @@ export const messages = {
   alreadyOpen: ['That file is already open in another tab', '该文件已在其他标签页打开', 'そのファイルは別のタブで開いています', 'Ce fichier est déjà ouvert dans un autre onglet', 'Diese Datei ist bereits in einem anderen Tab geöffnet', 'Этот файл уже открыт в другой вкладке'],
   previewTooLarge: ['The preview is too large to display. Reduce the document or switch to Source.', '渲染后的预览过大，无法显示。请缩减文档内容或切换到源码模式。', 'プレビューが大きすぎて表示できません。文書を減らすか、ソース表示に切り替えてください。', 'L’aperçu est trop volumineux pour être affiché. Réduisez le document ou passez à la source.', 'Die Vorschau ist zu groß zum Anzeigen. Verkleinern Sie das Dokument oder wechseln Sie zur Quelle.', 'Предпросмотр слишком велик для отображения. Уменьшите документ или переключитесь в режим исходного текста.'],
   settings: ['Settings', '设置', '設定', 'Paramètres', 'Einstellungen', 'Настройки'],
+  copyCode: ['Copy code', '复制代码', 'コードをコピー', 'Copier le code', 'Code kopieren', 'Скопировать код'],
+  copiedCode: ['Copied', '已复制', 'コピーしました', 'Copié', 'Kopiert', 'Скопировано'],
   close: ['Close', '关闭', '閉じる', 'Fermer', 'Schließen', 'Закрыть'],
   minimize: ['Minimize', '最小化', '最小化', 'Réduire', 'Minimieren', 'Свернуть'],
   maximize: ['Maximize', '最大化', '最大化', 'Agrandir', 'Maximieren', 'Развернуть'],

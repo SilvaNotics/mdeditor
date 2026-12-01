@@ -7,7 +7,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
 import { editorState, presentation, sourcePresentation } from './editor';
-import { buildPreview, linkTarget } from './preview';
+import { buildPreview, linkTarget, type PreviewOptions } from './preview';
+import { taskToggle } from './tasks';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
 import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
@@ -161,7 +162,7 @@ function App({ settings }: { settings: SettingsState }) {
       livePreview(async (text, signal) => {
         const html = await invoke<string>('render_markdown', { text });
         signal.throwIfAborted();
-        return buildPreview(html, imageLoader(fileId), signal, renderDiagrams);
+        return buildPreview(html, imageLoader(fileId), signal, renderDiagrams, previewLabels);
       }),
     ];
     editor.current?.dispatch({ effects: presentation.reconfigure(extension) });
@@ -196,7 +197,7 @@ function App({ settings }: { settings: SettingsState }) {
       try {
         const html = await invoke<string>('render_markdown', { text: document.toString() });
         if (signal.aborted) return;
-        const fragment = await buildPreview(html, imageLoader(fileId), signal, renderDiagrams);
+        const fragment = await buildPreview(html, imageLoader(fileId), signal, renderDiagrams, previewOptions);
         if (!signal.aborted) {
           setPreviewError('');
           setReadingHeadings(Array.from(fragment.querySelectorAll<HTMLHeadingElement>(headingSelector), (element) => ({
@@ -210,7 +211,24 @@ function App({ settings }: { settings: SettingsState }) {
       }
     });
     return () => controller.abort();
-  }, [document, fileId, active, reading, previewQueue, renderDiagrams]);
+  }, [document, fileId, active, reading, language, previewQueue, renderDiagrams]);
+
+  function toggleTask(index: number) {
+    const change = taskToggle(active.state.doc, index);
+    if (!change) return;
+    if (editor.current) {
+      editor.current.dispatch({ changes: change });
+      return;
+    }
+    // Reading mode has no view to dispatch into, so the state is replaced directly.
+    active.state = active.state.update({ changes: change }).state;
+    active.autosave.changed();
+    redraw();
+  }
+
+  const previewLabels = { copyLabel: t('copyCode'), copiedLabel: t('copiedCode') };
+  // Only the reading pane can map a checkbox back to the document, so live widgets keep theirs inert.
+  const previewOptions: PreviewOptions = { ...previewLabels, onToggleTask: toggleTask };
 
   function jump(heading: Heading | ReadingHeading) {
     if ('element' in heading) {

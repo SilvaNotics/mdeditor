@@ -19,6 +19,89 @@ const imageMime: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
 };
 
+// Notes often save a screenshot as `shot.png` when the file is really a JPEG. The core accepts
+// such a file because its bytes are a raster image, so the blob type has to follow the bytes too.
+function sniffMime(bytes: ArrayBuffer): string | undefined {
+  const head = new Uint8Array(bytes.slice(0, 12));
+  const tag = (from: number, to: number) => String.fromCharCode(...head.subarray(from, to));
+  if (head[0] === 0x89 && tag(1, 4) === 'PNG') return 'image/png';
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg';
+  if (tag(0, 4) === 'GIF8') return 'image/gif';
+  if (tag(0, 4) === 'RIFF' && tag(8, 12) === 'WEBP') return 'image/webp';
+  return undefined;
+}
+
+export type PreviewOptions = {
+  /** Called with the position of a task checkbox, in document order. */
+  onToggleTask?: (index: number) => void;
+  copyLabel?: string;
+  copiedLabel?: string;
+};
+
+const copyIcon = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+const copiedIcon = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>';
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // No clipboard permission or no secure context: fall back to the selection trick.
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  return copied;
+}
+
+/** Puts the language and a copy action in the top-right corner of a fenced block. */
+function addCodeTools(pre: HTMLElement, language: string | undefined, options: PreviewOptions) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'code-block';
+  const tools = document.createElement('div');
+  tools.className = 'code-block-tools';
+  if (language) {
+    const name = document.createElement('span');
+    name.className = 'code-language';
+    name.textContent = language;
+    tools.append(name);
+  }
+  const copy = options.copyLabel ?? 'Copy';
+  const copied = options.copiedLabel ?? 'Copied';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'code-copy';
+  button.title = copy;
+  button.setAttribute('aria-label', copy);
+  button.innerHTML = copyIcon;
+  button.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void copyText(pre.textContent ?? '').then((done) => {
+      if (!done) return;
+      button.dataset.copied = 'true';
+      button.title = copied;
+      button.setAttribute('aria-label', copied);
+      button.innerHTML = copiedIcon;
+      window.setTimeout(() => {
+        delete button.dataset.copied;
+        button.title = copy;
+        button.setAttribute('aria-label', copy);
+        button.innerHTML = copyIcon;
+      }, 2000);
+    });
+  });
+  tools.append(button);
+  pre.before(wrapper);
+  wrapper.append(tools, pre);
+}
+
 type LoadImage = (path: string) => Promise<ArrayBuffer>;
 
 type ImageSource = { kind: 'local'; path: string; mime: string } | { kind: 'remote'; url: string };
@@ -91,7 +174,7 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
   }
 });
 
-export async function buildPreview(html: string, load: LoadImage | null, signal: AbortSignal, renderDiagrams: RenderDiagrams) {
+export async function buildPreview(html: string, load: LoadImage | null, signal: AbortSignal, renderDiagrams: RenderDiagrams, options: PreviewOptions = {}) {
   signal.throwIfAborted();
   // Parsing happens before sanitizing, so the cap has to come first.
   if (html.length > MAX_PREVIEW_HTML_LENGTH) throw new Error(PREVIEW_TOO_LARGE);
@@ -112,10 +195,16 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     ALLOW_ARIA_ATTR: false,
   });
 
-  for (const input of fragment.querySelectorAll('input')) {
-    if (input.type === 'checkbox') input.disabled = true;
-    else input.remove();
-  }
+  const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+  for (const input of fragment.querySelectorAll('input')) if (input.type !== 'checkbox') input.remove();
+  // Checkboxes stay inert unless the caller can write the toggle back into the document.
+  boxes.forEach((box, index) => {
+    if (!options.onToggleTask) {
+      box.disabled = true;
+      return;
+    }
+    box.addEventListener('change', () => options.onToggleTask?.(index));
+  });
 
   // Links stay links, but the href is parked in data-href so the webview never navigates: the app
   // opens the address in the system browser instead (see linkAt).
@@ -192,6 +281,14 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     });
   }
 
+  // Diagram blocks are images by now, so whatever is left is a real code block.
+  for (const pre of fragment.querySelectorAll('pre')) {
+    const code = pre.querySelector('code');
+    const language = [...(code?.classList ?? [])].find((name) => name.startsWith('language-'))?.slice(9).toLowerCase();
+    if (language === 'mermaid') continue;
+    addCodeTools(pre, language, options);
+  }
+
   let requests = 0;
   let bytesRemaining = MAX_IMAGE_BYTES;
   for (const { source, alt, placeholder } of images) {
@@ -214,7 +311,7 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
       if (signal.aborted || bytes.byteLength > bytesRemaining) continue;
       bytesRemaining -= bytes.byteLength;
       const image = document.createElement('img');
-      const url = URL.createObjectURL(new Blob([bytes], { type: source.mime }));
+      const url = URL.createObjectURL(new Blob([bytes], { type: sniffMime(bytes) ?? source.mime }));
       signal.addEventListener('abort', () => URL.revokeObjectURL(url), { once: true });
       image.alt = alt;
       image.src = url;

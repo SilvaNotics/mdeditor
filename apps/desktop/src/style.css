@@ -4,7 +4,9 @@
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--text);
   background: var(--background);
-  font-synthesis: none;
+  /* Inter has no italic face and CJK fallbacks have none either, so emphasis only slants when the
+     browser may synthesize it. Bold still comes from the real face. */
+  font-synthesis: style;
   --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
   --scroll-thumb: color-mix(in srgb, var(--muted) 50%, transparent);
   --scroll-thumb-hover: color-mix(in srgb, var(--muted) 76%, transparent);
@@ -157,6 +159,15 @@ svg { flex: none; }
 .rendered code { font-family: var(--mono); background: var(--code); padding: .1em .25em; border-radius: .2rem; }
 .rendered pre { padding: .8rem; background: var(--code); overflow-x: auto; }
 .rendered pre code { padding: 0; }
+/* Fenced blocks carry the language and a copy action in their top-right corner. */
+.code-block { position: relative; margin-block: .9rem; }
+.code-block pre { margin: 0; padding-block-start: 1.85rem; }
+.code-block-tools { position: absolute; inset-block-start: .32rem; inset-inline-end: .38rem; display: flex; align-items: center; gap: .3rem; }
+.code-language { font: .68rem var(--mono); color: var(--muted); padding: .1rem .3rem; letter-spacing: .02em; }
+.code-copy { display: inline-flex; align-items: center; justify-content: center; width: 1.65rem; height: 1.65rem; padding: 0; color: var(--muted); background: color-mix(in srgb, var(--surface) 72%, transparent); border: 1px solid var(--border); border-radius: .3rem; cursor: pointer; }
+.code-copy:hover { color: var(--text); background: var(--hover); }
+.code-copy[data-copied="true"] { color: var(--accent); }
+.rendered input[type="checkbox"] { cursor: pointer; accent-color: var(--accent); }
 .hljs-comment, .hljs-quote { color: var(--muted); }
 .hljs-keyword, .hljs-selector-tag, .hljs-meta { color: var(--syntax-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-doctag { color: var(--syntax-string); }
@@ -186,6 +197,7 @@ svg { flex: none; }
 .live-quote { color: var(--muted); border-inline-start: 2px solid var(--border); padding-inline-start: .45rem !important; }
 .live-syntax { color: var(--muted); }
 .live-marker { color: var(--accent); }
+.live-task { margin: 0 .3em 0 0; vertical-align: baseline; cursor: pointer; accent-color: var(--accent); }
 .live-widget { white-space: normal; cursor: text; }
 .live-widget-block { margin: .3rem 0; }
 .live-widget img { vertical-align: middle; max-width: 100%; }
