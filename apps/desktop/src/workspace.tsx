@@ -20,7 +20,7 @@ export function workspaceParts(root: string, file: string) {
 interface TreeActions {
   disabled: boolean;
   activeParts: string[] | null;
-  onOpen: (parts: string[]) => void;
+  onOpen: (parts: string[], preview?: boolean) => void;
   onError: (error: string) => void;
 }
 
@@ -62,7 +62,7 @@ function Entries({ entries, parent, actions }: { entries: DirectoryEntry[]; pare
     const current = parts.length === actions.activeParts?.length && parts.every((part, index) => part === actions.activeParts?.[index]);
     return directory ? <Directory key={name} parts={parts} actions={actions} /> : <li key={name}>
       <button className="tree-item tree-file" title={name} disabled={actions.disabled} aria-current={current ? 'page' : undefined}
-        onClick={() => actions.onOpen(parts)}>
+        onClick={() => actions.onOpen(parts)} onDoubleClick={() => actions.onOpen(parts, false)}>
         <FileText size={15} aria-hidden="true" /><span className="tree-label">{name}</span>
       </button>
     </li>;

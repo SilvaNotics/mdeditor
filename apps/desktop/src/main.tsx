@@ -25,6 +25,7 @@ import { languageContext, localError, useTranslation } from './locale';
 import { editItems, editorLanguage, editorPhrases } from './editing-actions';
 import { Menu } from './menu';
 import { panelLimit, SidebarResize } from './sidebar-resize';
+import { previewSlot } from './tabs';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
@@ -47,13 +48,17 @@ class Tab {
   readingScrollTop = 0;
   mode: Mode = 'live';
   welcome = false;
+  // A preview tab is the transient one a single click replaces. It turns permanent on a double
+  // click, on the first edit, or when it is the tab a new note opens beside.
+  preview: boolean;
 
-  constructor(notify: () => void, opened?: OpenedFile) {
+  constructor(notify: () => void, opened?: OpenedFile, preview = true) {
     const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
     this.state = editorState(document.text);
     this.saved = this.state.doc;
     this.format = document.format;
     this.file = opened?.file ?? null;
+    this.preview = preview;
     this.autosave = new Autosave(() => this.file !== null && this.dirty, () => this.write(false), notify);
   }
 
@@ -88,6 +93,8 @@ function App({ settings }: { settings: SettingsState }) {
   const prompt = useRef<HTMLDialogElement>(null);
   const resolvePrompt = useRef<((choice: Choice) => void) | null>(null);
   const busy = useRef(false);
+  // A double click asks for the tab a busy single click is still opening.
+  const keepNext = useRef<string | null>(null);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [tabs, setTabs] = useState(() => {
     const first = new Tab(redraw);
@@ -156,6 +163,8 @@ function App({ settings }: { settings: SettingsState }) {
       active.state = instance.state;
       if (before.doc !== instance.state.doc) {
         active.welcome = false;
+        // A tab the user has edited is no longer a preview: replacing it would discard the edit.
+        active.preview = false;
         active.autosave.changed();
       }
       if (before.doc !== instance.state.doc || !before.selection.eq(instance.state.selection)) redraw();
@@ -237,6 +246,7 @@ function App({ settings }: { settings: SettingsState }) {
     }
     // Reading mode has no view to dispatch into, so the state is replaced directly.
     active.state = active.state.update({ changes: change }).state;
+    active.preview = false;
     active.autosave.changed();
     redraw();
   }
@@ -277,19 +287,36 @@ function App({ settings }: { settings: SettingsState }) {
     return tab.autosave.run(() => tab.write(choice === 'saveAs'));
   }
 
-  function openTab(opened?: OpenedFile) {
+  function openTab(opened?: OpenedFile, preview = true) {
     const existing = opened && tabs.find((tab) => tab.file?.id === opened.file.id);
     if (existing) {
+      // A double click on the file keeps the document it already opened.
+      if (!preview) {
+        existing.preview = false;
+        redraw();
+      }
       setActive(existing);
       return;
     }
-    const tab = new Tab(redraw, opened);
-    const placeholder = opened && tabs.length === 1 && !active.file && !active.state.doc.length && !active.dirty;
-    setTabs(placeholder ? [tab] : [...tabs, tab]);
+    const tab = new Tab(redraw, opened, preview);
+    const slot = opened && preview ? previewSlot(tabs) : -1;
+    if (slot !== -1) {
+      const replaced = tabs[slot]!;
+      const next = tabs.slice();
+      next[slot] = tab;
+      setTabs(next);
+      if (replaced.file) {
+        void invoke('close_document', { id: replaced.file.id }).catch((error) => setFileError(String(error)));
+      }
+    } else {
+      // Only one tab is transient at a time, so a new note keeps the tab it opens beside.
+      if (preview) for (const item of tabs) item.preview = false;
+      setTabs([...tabs, tab]);
+    }
     setActive(tab);
   }
 
-  async function perform(action: Action | string[], tab = active) {
+  async function perform(action: Action | string[], tab = active, preview = true) {
     if (busy.current) return;
     busy.current = true;
     setWorking(true);
@@ -297,7 +324,11 @@ function App({ settings }: { settings: SettingsState }) {
     if (editorHost.current) editorHost.current.inert = true;
     try {
       if (Array.isArray(action)) {
-        openTab(await invoke<OpenedFile>('open_workspace_document', { parts: action }));
+        const key = action.join('\u0000');
+        const opened = await invoke<OpenedFile>('open_workspace_document', { parts: action });
+        const keep = keepNext.current === key;
+        if (keep) keepNext.current = null;
+        openTab(opened, preview && !keep);
       } else if (action === 'save' || action === 'saveAs') {
         await tab.autosave.run(() => tab.write(action === 'saveAs'));
       } else if (action === 'open') {
@@ -517,7 +548,14 @@ function App({ settings }: { settings: SettingsState }) {
       </div>
       <div className="bar-tabs">
         <nav className="tabs" aria-label={t('tabs')}>
-          {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active}>
+          {tabs.map((tab) => <div key={tab.key} className="tab" data-active={tab === active} data-preview={tab.preview}
+            onDoubleClick={(event) => {
+              // Keeping a tab must not also toggle the window, which is the strip's own gesture.
+              event.stopPropagation();
+              if (!tab.preview) return;
+              tab.preview = false;
+              redraw();
+            }}>
             <button className="tab-name" aria-current={tab === active ? 'true' : undefined}
               title={tab.autosave.error || tab.file?.path || localName(tab)} disabled={working} onClick={() => setActive(tab)}>
               <FileText size={14} aria-hidden="true" /><span>{localName(tab)}</span>
@@ -541,9 +579,12 @@ function App({ settings }: { settings: SettingsState }) {
       onClose={() => void perform('closeFolder')} onRefresh={() => void perform('refresh')}
       resize={dockFiles && <SidebarResize side="left" label={t('resizeFiles')} controls="file-sidebar"
         width={dockedFilesWidth} limit={limit} onResize={setFilesWidth} />}
-      onOpen={(parts) => {
+      onOpen={(parts, preview = true) => {
         if (window.matchMedia('(max-width: 640px)').matches) setShowFiles(false);
-        void perform(parts);
+        // The single click that precedes a double click may still be opening;
+        // remember the request so that open keeps the tab instead.
+        if (!preview) keepNext.current = parts.join('\u0000');
+        void perform(parts, active, preview);
       }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => settingsDialog.current?.showModal()}>
         <Settings2 size={16} aria-hidden="true" />{t('settings')}
       </button>} />

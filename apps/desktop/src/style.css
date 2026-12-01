@@ -90,6 +90,8 @@ svg { flex: none; }
 .tab[data-active="true"] { background: var(--surface); color: var(--text); border-color: var(--border); border-bottom-color: var(--surface); }
 .tab-name { display: flex; align-items: center; gap: .4rem; min-width: 0; height: 100%; padding: .35rem .45rem .35rem .65rem; border: 0; background: transparent; text-align: start; }
 .tab-name > span:first-of-type { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+/* A single-click tab is only a preview of the next file; it turns upright when the user keeps it. */
+.tab[data-preview="true"] .tab-name > span:first-of-type { font-style: italic; }
 .tab:not([data-active="true"]) .tab-close:not(:focus-visible) { opacity: .45; }
 .tab-close { width: 1.45rem; height: 1.45rem; }
 .dirty { flex: none; width: .38rem; height: .38rem; border-radius: 50%; background: var(--warning); }

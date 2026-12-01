@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Open a note into a preview tab. A single click in the sidebar shows the file in italics, and the next single click replaces that tab instead of piling up one tab per file. Double-clicking the tab, double-clicking the file, or editing the document keeps the tab and turns its label upright, so only one transient tab exists at a time. A new note keeps the tab it opens beside.
+
 ## v0.2.13
 
 - Fold a heading to its content from the editor: every heading in Live preview and Source mode carries an arrow that collapses the section down to the next heading of the same or higher level, leaving an ellipsis. Fenced code keeps its own fold controls.
