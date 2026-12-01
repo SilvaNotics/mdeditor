@@ -198,8 +198,10 @@ fn openable(url: &str) -> bool {
         .map(|(scheme, _)| scheme.to_ascii_lowercase())
         .unwrap_or_default();
     matches!(scheme.as_str(), "http" | "https" | "mailto")
-        && !url.chars().any(char::is_control)
         && url.len() <= 2048
+        // A control character or a literal space would be split into separate words by the
+        // platform opener, so the handler would receive something other than the checked URL.
+        && !url.chars().any(|character| character.is_control() || character.is_whitespace())
 }
 
 #[tauri::command]
@@ -289,6 +291,8 @@ mod tests {
             "file:///etc/passwd",
             "javascript:alert(1)",
             "https://example.com/\u{1}",
+            "https://example.com/a b",
+            "mailto:someone@example.com?subject=hi there",
             "ms-settings:network",
         ] {
             assert!(!openable(url), "accepted {url}");
