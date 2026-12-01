@@ -215,7 +215,16 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     anchor.setAttribute('data-href', target);
     anchor.setAttribute('role', 'link');
     anchor.setAttribute('tabindex', '0');
-    anchor.setAttribute('title', target);
+    // The document's own title wins; the address is only a fallback tooltip.
+    if (!anchor.hasAttribute('title')) anchor.setAttribute('title', target);
+  }
+
+  // Markdown escapes pipes inside table cells before parsing them, but its code spans keep the
+  // backslash. GitHub shows `|` there, so restore it in table cells only.
+  for (const code of fragment.querySelectorAll('td code, th code')) {
+    if (code.textContent?.includes('\\|')) {
+      code.textContent = code.textContent.replace(/\\\|/g, '|');
+    }
   }
 
   // Capture only document images. Generated diagram images are added later.

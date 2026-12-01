@@ -257,3 +257,23 @@ test('types an image by its bytes, so a misnamed screenshot still renders', asyn
     vi.unstubAllGlobals();
   }
 });
+
+test('keeps the title a document gave a link', async () => {
+  const result = await buildPreview(
+    '<p><a href="https://example.com" title="作者标题">链接</a><a href="https://example.com">裸链接</a></p>',
+    null, signal(), diagrams,
+  );
+  const [titled, bare] = Array.from(result.querySelectorAll('a'));
+  expect(titled!.getAttribute('title')).toBe('作者标题');
+  expect(bare!.getAttribute('title')).toBe('https://example.com');
+});
+
+test('restores escaped pipes that Markdown keeps inside table cells', async () => {
+  const result = await buildPreview(
+    '<table><tbody><tr><td><code>a \| b</code></td><td>c \| d</td></tr></tbody></table>',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelector('td code')?.textContent).toBe('a | b');
+  // Outside code spans the parser already unescaped it, so plain text is untouched.
+  expect(result.querySelectorAll('td')[1]?.textContent).toBe('c \| d');
+});

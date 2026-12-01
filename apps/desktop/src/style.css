@@ -156,6 +156,9 @@ svg { flex: none; }
 .rendered .preview-diagram { display: block; margin: 1rem auto; }
 .rendered summary { cursor: pointer; }
 .rendered kbd { font: .85em var(--mono); color: var(--text); background: var(--code); padding: .05em .3em; border: 1px solid var(--border); border-radius: .2rem; }
+/* The browser default for mark is opaque yellow, which fights every dark theme. */
+.rendered mark { color: var(--text); background: color-mix(in srgb, var(--accent) 26%, transparent); padding: .05em .2em; border-radius: .15rem; }
+.rendered th { background: var(--panel); font-weight: 600; }
 .rendered code { font-family: var(--mono); background: var(--code); padding: .1em .25em; border-radius: .2rem; }
 .rendered pre { padding: .8rem; background: var(--code); overflow-x: auto; }
 .rendered pre code { padding: 0; }
@@ -168,6 +171,9 @@ svg { flex: none; }
 .code-copy:hover { color: var(--text); background: var(--hover); }
 .code-copy[data-copied="true"] { color: var(--accent); }
 .rendered input[type="checkbox"] { cursor: pointer; accent-color: var(--accent); }
+/* A task shows its checkbox instead of a bullet, the way GitHub renders it. */
+.rendered li:has(> input[type="checkbox"]) { list-style: none; }
+.rendered li > input[type="checkbox"] { margin-inline-end: .4rem; vertical-align: -.08em; }
 .hljs-comment, .hljs-quote { color: var(--muted); }
 .hljs-keyword, .hljs-selector-tag, .hljs-meta { color: var(--syntax-keyword); }
 .hljs-string, .hljs-regexp, .hljs-addition, .hljs-doctag { color: var(--syntax-string); }

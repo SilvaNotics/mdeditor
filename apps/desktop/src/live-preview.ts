@@ -98,6 +98,10 @@ function hasInlineHtml(node: SyntaxNode) {
 
 export function liveDecorations(state: EditorState, render: RenderMarkup): DecorationSet {
   const decorations: Range<Decoration>[] = [];
+  // Bullets are decided after the walk: a task item shows a checkbox instead of a bullet, so the
+  // list mark has to wait until its line is known to carry a task marker.
+  const bullets: { from: number; to: number; line: number }[] = [];
+  const taskLines = new Set<number>();
   const editingLines = state.selection.ranges.map(({ from, to }) => ({
     from: state.doc.lineAt(from).from, to: state.doc.lineAt(to).to,
   }));
@@ -186,12 +190,18 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
     }
     if (name === 'QuoteMark') line(from, 'quote');
     if (!active && inlineMarks.has(name) && first.number === last.number) hide(from, to);
-    if (!active && name === 'ListMark' && /^[*+-]$/.test(state.sliceDoc(from, to))) marker(from, to, '•');
+    if (!active && name === 'ListMark' && /^[*+-]$/.test(state.sliceDoc(from, to))) {
+      bullets.push({ from, to, line: first.number });
+    }
     if (!active && name === 'TaskMarker') {
+      taskLines.add(first.number);
       // A real checkbox so a task can be ticked without leaving the live preview.
       decorations.push(Decoration.replace({ widget: new TaskWidget(/x/i.test(state.sliceDoc(from, to)), from) }).range(from, to));
     }
   } });
+  for (const bullet of bullets) {
+    if (!taskLines.has(bullet.line)) marker(bullet.from, bullet.to, '•');
+  }
   return Decoration.set(decorations, true);
 }
 

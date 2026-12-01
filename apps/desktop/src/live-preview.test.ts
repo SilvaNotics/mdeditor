@@ -23,3 +23,15 @@ test('sends complete HTML blocks and inline Markdown containers to the live rend
   expect(richSources(doc)).toEqual([block, inline, quoted]);
   expect(richSources(doc, doc.indexOf('<kbd>'))).toEqual([block, quoted]);
 });
+
+test('keeps one checkbox per task instead of a checkbox next to a bullet', () => {
+  const doc = '- [ ] open task\n- [x] done task\n- plain item\n\nend';
+  const state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdownSupport] });
+  const widgets: string[] = [];
+  liveDecorations(state, noRender).between(0, doc.length, (from, to, value) => {
+    const widget = value.spec.widget as { marker?: string; checked?: boolean } | undefined;
+    if (widget) widgets.push(widget.marker ?? (widget.checked ? 'checked' : 'unchecked'));
+  });
+  // Two task checkboxes and a single bullet for the plain item.
+  expect(widgets.sort()).toEqual(['checked', 'unchecked', '•']);
+});
