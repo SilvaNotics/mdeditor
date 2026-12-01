@@ -201,7 +201,7 @@ Run `build/release/mdeditor_bench` on a single-config build or `build/release/Re
 
 ## License
 
-MDEditor is licensed under [Apache-2.0](LICENSE). MD4C and Pele are MIT-licensed. Highlight.js is
+MDEditor is licensed under [Apache-2.0](LICENSE.md). MD4C and Pele are MIT-licensed. Highlight.js is
 BSD-3-Clause licensed. Pele's distribution also includes the ISC notice for the Lucide zoom reset
 icon. KaTeX code is MIT-licensed and its bundled fonts use the SIL Open Font License 1.1. Desktop
 bundles include these notices and the collected dependency license files; see

@@ -64,9 +64,9 @@ def package(include_installer: bool):
             files = [
                 (target / executable, executable),
                 (marker, marker.name),
-                (ROOT / 'LICENSE', 'licenses/MDEditor-LICENSE.txt'),
+                (ROOT / 'LICENSE.md', 'licenses/MDEditor-LICENSE.md'),
             ]
-            files.extend((path, f'licenses/{path.name}') for path in sorted(notices.parent.glob('*.txt')))
+            files.extend((path, f'licenses/{path.name}') for path in sorted(notices.parent.glob('*.*')))
             if system == 'windows':
                 archive = Path(staging) / f'{name}.zip'
                 with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as package:

@@ -12,7 +12,7 @@ and inside the portable archive produced by `scripts/package.py`.
 | [KaTeX](https://katex.org) fonts | 0.18 | SIL Open Font License 1.1 | `licenses/KaTeX-fonts-OFL.txt` |
 | [Tauri asset protocol](https://tauri.app) snippets | 2 | MIT or Apache-2.0 | `licenses/Tauri-asset-plugin-MIT.txt`, `licenses/Tauri-asset-plugin-APACHE-2.0.txt` |
 
-MDEditor itself is Apache-2.0; the repository licence is `LICENSE` at the root.
+MDEditor itself is Apache-2.0; the repository licence is [`LICENSE.md`](../LICENSE.md) at the root.
 
 ## DEPENDENCIES.txt
 

@@ -26,7 +26,7 @@ target_include_directories(mdeditor_core PUBLIC
     PRIVATE "${md4c_SOURCE_DIR}/src")
 install(TARGETS mdeditor_core ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES include/mdeditor.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(FILES LICENSE RENAME MDEditor-LICENSE.txt
+install(FILES LICENSE.md RENAME MDEditor-LICENSE.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/mdeditor/licenses)
 install(FILES "${md4c_SOURCE_DIR}/LICENSE.md" RENAME MD4C-LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DATADIR}/mdeditor/licenses)
