@@ -23,13 +23,13 @@ For a portable build, extract the whole archive into a writable folder, includin
 
 Open a folder in the left sidebar and switch between notes in tabs. Each tab retains its undo history, cursor position, and viewing mode. The outline lists every heading in the document.
 
-- **Tabs** open a clicked note into a preview tab, drawn in italics. The next single click replaces that tab instead of adding another one; double-click the tab, or the file in the sidebar, to keep it, and editing the note keeps it as well. A new note keeps the tab it opens beside.
+- **Tabs** open a clicked note into a preview tab, drawn in italics. The next single click replaces that tab instead of adding another one; double-click the tab, or the file in the sidebar, to keep it, and editing the note keeps it as well. A new note keeps the tab it opens beside. Tabs shorten as more open and scroll once they reach their minimum width.
 
 - **Live preview** formats Markdown in place. Move the cursor into formatted content or click a rendered block to edit its Markdown.
 - **Source** shows all Markdown syntax. The **Edit** menu includes formatting, undo and redo, and find and replace.
 - **Reading** renders a read-only document with tables, task lists, KaTeX equations, and diagrams. Preview works offline with [the example document](examples/preview.md).
 - **Headings** carry a fold arrow in the left margin: click it to hide a section and show `…` instead, click again to reveal it. The whole section moves, including its subsections.
-- **Outline** entries collapse and expand by clicking; double-click an entry to jump to that heading. The panel follows the cursor as you move through the document.
+- **Outline** entries with subheadings appear in bold; clicking one collapses or expands its branch, and double-clicking an entry jumps to that heading. The panel follows the cursor as you move through the document.
 - **Autosave** writes named files after 750 ms without edits and flushes pending changes before closing. If the file has changed on disk, use **Save As** to keep your edits separately. Give untitled drafts a file path using **File → Save**.
 
 ## Architecture

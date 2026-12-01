@@ -642,14 +642,9 @@ function App({ settings }: { settings: SettingsState }) {
         <div className="tree-scroll">{outlineRowsHere.length ? <ul className="tree-list outline-list">
           {outlineRowsHere.map(({ heading, depth, path, hasChildren }) => <li key={path} className="outline-row"
             style={{ paddingInlineStart: `${0.35 + depth * 0.7}rem` }}
-            onDoubleClick={(event) => { if ((event.target as Element).closest('.outline-fold')) return; jump(heading); }}>
-            {hasChildren
-              ? <button type="button" className="outline-fold" aria-expanded={!collapsedOutline.has(path)}
-                aria-label={collapsedOutline.has(path) ? t('expandSection') : t('collapseSection')}
-                title={collapsedOutline.has(path) ? t('expandSection') : t('collapseSection')}
-                onClick={() => toggleOutline(path)}>{collapsedOutline.has(path) ? '▸' : '▾'}</button>
-              : <span className="outline-fold" aria-hidden="true" />}
+            onDoubleClick={() => jump(heading)}>
             <button className="tree-item outline-item" disabled={working} aria-current={!reading && currentHeading === heading ? 'location' : undefined}
+              data-has-children={hasChildren}
               aria-label={t('outlineHeading', { level: heading.level, name: heading.label || t('untitledHeading') })}
               title={t('jumpToHeading')}
               onClick={() => { if (hasChildren) toggleOutline(path); }}>{heading.label || t('untitledHeading')}</button>

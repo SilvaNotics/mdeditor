@@ -84,9 +84,11 @@ svg { flex: none; }
 .bar-leading { display: flex; align-items: center; gap: .1rem; min-width: 0; padding-inline: .65rem; }
 .bar-tabs { display: flex; align-items: center; min-width: 0; padding-inline-start: .35rem; }
 .bar-trailing { display: flex; justify-content: flex-end; min-width: 0; }
-.tabs { flex: 0 1 auto; display: flex; align-self: end; min-width: 0; overflow: auto hidden; margin-bottom: -1px; }
+.tabs { flex: 0 1 auto; display: flex; align-self: end; min-width: 0; overflow: auto hidden; margin-bottom: -1px; overscroll-behavior-x: contain; scrollbar-width: thin; }
 .tab-add { margin-inline-end: auto; }
-.tab { display: flex; align-items: center; flex: 0 0 auto; max-width: 15rem; gap: .15rem; height: 2.25rem; border: 1px solid transparent; border-radius: .45rem .45rem 0 0; padding-right: .25rem; color: var(--muted); }
+/* Tabs are content sized up to 15rem, but shrink together as more open so they do not push the
+   strip sideways; below the readable floor they scroll instead of vanishing. */
+.tab { display: flex; align-items: center; flex: 0 1 auto; min-width: 5.5rem; max-width: 15rem; gap: .15rem; height: 2.25rem; border: 1px solid transparent; border-radius: .45rem .45rem 0 0; padding-right: .25rem; color: var(--muted); }
 .tab[data-active="true"] { background: var(--surface); color: var(--text); border-color: var(--border); border-bottom-color: var(--surface); }
 .tab-name { display: flex; align-items: center; gap: .4rem; min-width: 0; height: 100%; padding: .35rem .45rem .35rem .65rem; border: 0; background: transparent; text-align: start; }
 .tab-name > span:first-of-type { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
@@ -132,10 +134,10 @@ svg { flex: none; }
 .outline .sidebar-header h2 { padding: 0; }
 .outline .tree-scroll { padding-top: .5rem; }
 .outline-item { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
+/* An entry with subheadings is the one that folds the outline; say so without a second arrow. */
+.outline-item[data-has-children="true"] { font-weight: 600; }
 .outline-row { display: flex; align-items: center; gap: .1rem; min-width: 0; }
 .outline-row > .tree-item { flex: 1; min-width: 0; width: auto; padding-inline: .35rem; }
-.outline-fold { flex: none; width: 1.1rem; height: 1.1rem; padding: 0; border: 0; border-radius: .25rem; background: transparent; color: var(--muted); font-size: .68rem; line-height: 1; cursor: pointer; }
-.outline-fold:hover { color: var(--accent); background: var(--hover); }
 .document-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .document-tools { display: flex; align-items: center; justify-content: space-between; min-width: 0; min-height: 2.6rem; gap: .4rem; padding: .2rem .65rem; border-bottom: 1px solid var(--border); }
 .breadcrumbs, .crumb, .document-actions, .modes { display: flex; align-items: center; gap: .28rem; }
