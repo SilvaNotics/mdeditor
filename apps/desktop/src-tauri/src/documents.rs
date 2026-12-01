@@ -14,7 +14,7 @@ pub struct FileInfo {
     pub path: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct OpenedFile {
     pub file: FileInfo,
     pub text: String,

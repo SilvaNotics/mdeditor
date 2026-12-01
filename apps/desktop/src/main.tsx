@@ -5,6 +5,7 @@ import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileTex
 import { Text, type EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { exit } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
@@ -372,6 +373,36 @@ function App({ settings }: { settings: SettingsState }) {
 
   const performRef = useRef(perform);
   performRef.current = perform;
+
+  // A document handed to the application — from a file association, a drag onto the executable,
+  // or macOS "Open With" — replaces the welcome tab and stays permanently open.
+  function openDefault(opened: OpenedFile) {
+    const only = tabs.length === 1 ? tabs[0] : undefined;
+    if (only && only.welcome && !only.file && !only.dirty) {
+      const tab = new Tab(redraw, opened, false);
+      setTabs([tab]);
+      setActive(tab);
+      return;
+    }
+    openTab(opened, false);
+  }
+  const openDefaultRef = useRef(openDefault);
+  openDefaultRef.current = openDefault;
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    void listen<OpenedFile>('open-file', (event) => openDefaultRef.current(event.payload))
+      .then((unlisten) => { stop = unlisten; })
+      .catch((error) => setFileError(String(error)));
+    void invoke<OpenedFile | null>('open_startup_file')
+      .then((opened) => { if (opened) openDefaultRef.current(opened); })
+      .catch((error) => setFileError(String(error)));
+    void invoke<OpenedFile[]>('take_pending_files')
+      .then((files) => { for (const file of files) openDefaultRef.current(file); })
+      .catch((error) => setFileError(String(error)));
+    return () => stop?.();
+  }, []);
 
   // A frameless window cannot borrow the OS title bar colour, so the app draws its own. If the
   // platform refuses, the native frame stays and the app keeps its own chrome out of the way.

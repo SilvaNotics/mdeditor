@@ -7,12 +7,21 @@ mod images;
 
 use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use tauri::Emitter;
 use tauri::{ipc::Response, AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 type OpenDocuments = Mutex<Documents>;
 type OpenWorkspace = Mutex<Option<Workspace>>;
+/// The file named on the command line, taken once by the page when it starts.
+type StartupPath = Mutex<Option<PathBuf>>;
+
+/// Files handed to the application after it started (macOS "Open With"), waiting for the page.
+#[derive(Default)]
+struct PendingFiles(Mutex<Vec<OpenedFile>>);
 
 #[derive(Serialize)]
 struct Folder {
@@ -27,6 +36,36 @@ async fn background<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn open_startup_file(app: AppHandle) -> Result<Option<OpenedFile>, String> {
+    let path = app
+        .state::<StartupPath>()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .take();
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    background(move || {
+        app.state::<OpenDocuments>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .open(&path)
+            .map(Some)
+    })
+    .await
+}
+
+/// Takes the files macOS handed over before the page had a listener for the event.
+#[tauri::command]
+fn take_pending_files(pending: State<'_, PendingFiles>) -> Vec<OpenedFile> {
+    pending
+        .0
+        .lock()
+        .map(|mut files| std::mem::take(&mut *files))
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -238,11 +277,20 @@ async fn save_settings(app: AppHandle, theme: String, language: String) -> Resul
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(OpenDocuments::default())
         .manage(OpenWorkspace::default())
+        .manage(StartupPath::default())
+        .manage(PendingFiles::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Ok(mut startup) = app.state::<StartupPath>().lock() {
+                *startup = core::argument_path(
+                    &std::env::args_os()
+                        .map(|argument| argument.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>(),
+                );
+            }
             // The window is created hidden so the WebView never paints an empty frame. The page
             // shows it after its first commit; this is the fallback for a page that fails to run.
             let handle = app.handle().clone();
@@ -256,6 +304,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_document,
+            open_startup_file,
+            take_pending_files,
             pick_workspace,
             close_workspace,
             list_workspace,
@@ -268,8 +318,36 @@ fn main() {
             load_settings,
             save_settings
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run MDEditor");
+        .build(tauri::generate_context!())
+        .expect("failed to build MDEditor");
+    app.run(|app, event| {
+        // macOS delivers documents to a running application as an "open document" event. The app
+        // is not single-instance, so Windows and Linux open the file from their own command line.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                for url in urls {
+                    let Ok(path) = url.to_file_path() else {
+                        continue;
+                    };
+                    let opened = app
+                        .state::<OpenDocuments>()
+                        .lock()
+                        .ok()
+                        .and_then(|mut files| files.open(&path).ok());
+                    if let Some(opened) = opened {
+                        if let Ok(mut pending) = app.state::<PendingFiles>().0.lock() {
+                            pending.push(opened.clone());
+                        }
+                        let _ = app.emit("open-file", opened);
+                    }
+                }
+            });
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
 }
 
 #[cfg(test)]

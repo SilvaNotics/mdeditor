@@ -32,6 +32,12 @@ enum {
  * A failed read or render leaves the output buffer empty. */
 int mdeditor_read_file(const char *path, mdeditor_buffer *out);
 int mdeditor_write_file(const char *path, const char *data, size_t len);
+/* Picks the file an application was asked to open from its command line, such as a drag onto
+ * the executable or an "Open with" launch. Arguments are UTF-8 and start with the program name;
+ * the first argument that names an existing regular file wins, while options (a leading '-')
+ * and missing or directory arguments are skipped. Writes the path, NUL-terminated, and returns
+ * 1 when one is found, 0 otherwise. A path that does not fit is skipped. */
+int mdeditor_open_argument(int argc, const char *const *argv, char *path, size_t capacity);
 /* Preview output can contain untrusted raw HTML and must be sanitized before display.
  * With preview set to zero, source HTML is escaped. */
 int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *out);

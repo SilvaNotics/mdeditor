@@ -77,5 +77,18 @@ int main(void)
     CHECK(output.data == NULL && output.len == 0);
     free(large);
     CHECK(remove("oversized.md") == 0);
+
+    CHECK(mdeditor_write_file("argument.md", text, sizeof text - 1) == MDEDITOR_OK);
+    const char *arguments[] = { "mdeditor", "--debug", ".", "missing.doc", "argument.md" };
+    char opened[64];
+    CHECK(mdeditor_open_argument(5, arguments, opened, sizeof opened) == 1);
+    CHECK(strcmp(opened, "argument.md") == 0);
+    const char *no_file[] = { "mdeditor", "--debug", "." };
+    CHECK(mdeditor_open_argument(3, no_file, opened, sizeof opened) == 0);
+    const char *too_long[] = { "mdeditor", "argument.md" };
+    CHECK(mdeditor_open_argument(2, too_long, opened, 4) == 0);
+    const char *no_argv[] = { "mdeditor" };
+    CHECK(mdeditor_open_argument(1, no_argv, opened, sizeof opened) == 0);
+    CHECK(remove("argument.md") == 0);
     return 0;
 }

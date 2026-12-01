@@ -228,6 +228,43 @@ static int valid_path(const char *path)
     return path && *path && mdeditor_valid_utf8(path, strlen(path));
 }
 
+static int regular_file(const char *path)
+{
+#ifdef _WIN32
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return 0;
+    // Same device-namespace guard as open_read: a console is not a document.
+    if (wcsncmp(wide, L"\\\\.\\", 4) == 0) {
+        free(wide);
+        return 0;
+    }
+    DWORD attributes = GetFileAttributesW(wide);
+    free(wide);
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+#else
+    struct stat info;
+    return stat(path, &info) == 0 && S_ISREG(info.st_mode);
+#endif
+}
+
+int mdeditor_open_argument(int argc, const char *const *argv, char *path, size_t capacity)
+{
+    if (!argv || !path || capacity == 0)
+        return 0;
+    for (int i = 1; i < argc; ++i) {
+        const char *candidate = argv[i];
+        if (!candidate || candidate[0] == '-' || !valid_path(candidate))
+            continue;
+        size_t length = strlen(candidate);
+        if (length >= capacity || !regular_file(candidate))
+            continue;
+        memcpy(path, candidate, length + 1);
+        return 1;
+    }
+    return 0;
+}
+
 int mdeditor_read_file(const char *path, mdeditor_buffer *out)
 {
     if (!out)

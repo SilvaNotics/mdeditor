@@ -194,3 +194,19 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   (`HTTP_PROXY= HTTPS_PROXY= ALL_PROXY=`); `curl` needs `--ssl-no-revoke`.
 - Never write scratch files into the user's home directory. Use `%TEMP%` or `build/` (gitignored),
   and `Stop-Process` any app instance you started.
+
+## Opening a file from outside the app
+
+- Windows and Linux deliver the file in `argv`; macOS delivers it as a system open event and never
+  puts it in `argv`. `mdeditor_open_argument` in `src/files.c` is the one place that decides which
+  argument is a document (skips `argv[0]` and `-` options, requires an existing regular file and
+  valid UTF-8); `core::argument_path` only marshals strings to it.
+- macOS: `RunEvent::Opened { urls }` is `#[cfg(macos)]`, and the event can arrive before the page's
+  listener exists. `main.rs` therefore both pushes the `OpenedFile` into `PendingFiles` and emits
+  `open-file`; the page registers the listener first, then calls `take_pending_files`, so an early
+  launch event is not lost and a late one is not applied twice.
+- There is no single-instance plugin. Dragging a second file onto the executable while it runs
+  starts a second process with its own window; do not assume the running window receives it.
+- A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
+  single click in the sidebar silently replaces the note the user asked to open.
+

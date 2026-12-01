@@ -1,6 +1,6 @@
 use std::{
     ffi::{c_char, c_int, c_void, CStr, CString},
-    path::Path,
+    path::{Path, PathBuf},
     ptr, slice,
 };
 
@@ -40,6 +40,12 @@ extern "C" {
     fn mdeditor_render(text: *const c_char, len: usize, preview: c_int, out: *mut Buffer) -> c_int;
     fn mdeditor_error(status: c_int) -> *const c_char;
     fn mdeditor_free(buffer: *mut c_void);
+    fn mdeditor_open_argument(
+        argc: c_int,
+        argv: *const *const c_char,
+        path: *mut c_char,
+        capacity: usize,
+    ) -> c_int;
 }
 
 fn check(status: c_int) -> Result<(), String> {
@@ -62,6 +68,30 @@ pub fn read(path: &Path) -> Result<String, String> {
     let mut output = Buffer::new();
     let status = unsafe { mdeditor_read_file(path.as_ptr(), &mut output) };
     output.into_string(status)
+}
+
+/// The file the application was launched to open, if the command line names one.
+pub fn argument_path(arguments: &[String]) -> Option<PathBuf> {
+    let arguments: Vec<CString> = arguments
+        .iter()
+        .map(|argument| CString::new(argument.as_str()).ok())
+        .collect::<Option<_>>()?;
+    let pointers: Vec<*const c_char> = arguments.iter().map(|argument| argument.as_ptr()).collect();
+    let mut path = vec![0u8; 32_768];
+    let found = unsafe {
+        mdeditor_open_argument(
+            pointers.len() as c_int,
+            pointers.as_ptr(),
+            path.as_mut_ptr().cast(),
+            path.len(),
+        )
+    };
+    if found == 0 {
+        return None;
+    }
+    let end = path.iter().position(|byte| *byte == 0)?;
+    let path = std::str::from_utf8(&path[..end]).ok()?;
+    Some(PathBuf::from(path))
 }
 
 pub fn write(path: &Path, text: &str) -> Result<(), String> {
@@ -88,5 +118,23 @@ mod tests {
         assert!(html.contains("<kbd>Enter</kbd>"));
         assert!(html.contains("<details><summary>More</summary></details>"));
         assert_eq!(super::render("").unwrap(), "");
+    }
+
+    #[test]
+    fn finds_no_argument_in_a_bare_command_line() {
+        assert_eq!(super::argument_path(&["mdeditor".into()]), None);
+        assert_eq!(
+            super::argument_path(&["mdeditor".into(), "--debug".into()]),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_an_existing_file_argument() {
+        let name = "mdeditor-argument-test.md";
+        std::fs::write(name, "# title\n").unwrap();
+        let found = super::argument_path(&["mdeditor".into(), "--debug".into(), name.into()]);
+        std::fs::remove_file(name).unwrap();
+        assert_eq!(found, Some(std::path::PathBuf::from(name)));
     }
 }
