@@ -321,4 +321,31 @@ mod tests {
         let bytes = zip_with(&[("anything/other.txt", "x")]);
         assert_eq!(markdown_from_zip(&bytes).unwrap_err().code, "rejected");
     }
+
+    /// Manually run against the real service: `MINERU_KEY=... MINERU_FILE=... cargo test
+    /// live_mineru_round_trip -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_mineru_round_trip() {
+        let key = std::env::var("MINERU_KEY").expect("MINERU_KEY");
+        let path = std::env::var("MINERU_FILE").expect("MINERU_FILE");
+        let bytes = std::fs::read(&path).expect("test file");
+        let name = std::path::Path::new(&path)
+            .file_name()
+            .expect("file name")
+            .to_string_lossy()
+            .into_owned();
+        let mut stages = Vec::new();
+        let html = std::env::var("MINERU_HTML").is_ok();
+        let markdown = extract(&key, &name, &bytes, html, &mut |progress| {
+            stages.push(progress.stage)
+        })
+        .expect("MinerU conversion");
+        println!(
+            "stages={stages:?} chars={} head={}",
+            markdown.chars().count(),
+            markdown.chars().take(60).collect::<String>()
+        );
+        assert!(markdown.contains("MinerU"));
+    }
 }
