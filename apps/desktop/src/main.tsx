@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
-import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileDown, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, X } from 'lucide-react';
+import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, X } from 'lucide-react';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -621,7 +621,7 @@ function App({ settings }: { settings: SettingsState }) {
         { label: t('bullets'), icon: List, onSelect: () => run(bulletCommand) },
         { label: t('numbers'), icon: ListOrdered, onSelect: () => run(numberCommand) },
         { label: t('tasks'), icon: ListTodo, onSelect: () => run(taskCommand) },
-        { label: t('codeBlock'), icon: Code2, onSelect: () => run(codeBlockCommand) },
+        { label: t('codeBlock'), icon: FileCode2, onSelect: () => run(codeBlockCommand) },
         { label: t('divider'), icon: Minus, onSelect: () => run(dividerCommand) },
         { label: t('link'), icon: Link2, onSelect: () => run(inlineCommands.link) },
         { label: t('image'), icon: Image, onSelect: () => run(imageCommand) },
@@ -655,7 +655,7 @@ function App({ settings }: { settings: SettingsState }) {
       kind: 'submenu', label: t('export'), icon: FileDown, disabled: working, items: [
         { label: t('exportPdf'), icon: FileText, onSelect: () => void exportPdf() },
         { label: t('exportEpub'), icon: BookOpen, onSelect: () => void exportMarkdown('epub') },
-        { label: t('exportWord'), icon: FileDown, onSelect: () => void exportMarkdown('word') },
+        { label: t('exportWord'), icon: FilePenLine, onSelect: () => void exportMarkdown('word') },
       ],
     },
   ] : [];
@@ -994,7 +994,7 @@ function App({ settings }: { settings: SettingsState }) {
                     <BookOpen size={15} aria-hidden="true" />{t('exportEpub')}
                   </button>
                   <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>
-                    <FileDown size={15} aria-hidden="true" />{t('exportWord')}
+                    <FilePenLine size={15} aria-hidden="true" />{t('exportWord')}
                   </button>
                 </div>
               </div>
@@ -1007,12 +1007,13 @@ function App({ settings }: { settings: SettingsState }) {
           <Menu className="edit-menu" label={t('editMenu')}>
             {(close) => <div className="menu-panel command-list" aria-label={t('editMenu')}>
               {editItems.map((section, index) => <div key={index} className="command-section">
-                {section.map(({ label, level, shortcut, command }) => <button key={label + (level ?? '')} type="button"
+                {section.map(({ label, level, shortcut, command, icon: Icon }) => <button key={label + (level ?? '')} type="button"
                   disabled={working || reading} onClick={() => {
                     close();
                     const view = editor.current;
                     if (view) { view.focus(); command(view); }
-                  }}>{t(label, level ? { level } : undefined)}
+                  }}>
+                  <Icon size={15} aria-hidden="true" />{t(label, level ? { level } : undefined)}
                   {shortcut && <kbd>{shortcutLabel(shortcut.replace('Mod-', '').replace('Shift-', '⇧ ').toUpperCase())}</kbd>}
                 </button>)}
               </div>)}

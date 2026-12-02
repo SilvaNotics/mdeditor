@@ -2,6 +2,7 @@ import { redo, undo } from '@codemirror/commands';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { keymap, type Command } from '@codemirror/view';
+import { Bold, Code2, FileCode2, Heading1, Heading2, Heading3, Italic, Link2, List, ListOrdered, ListTodo, Minus, Quote, Redo2, Search, Strikethrough, Undo2, type LucideIcon } from 'lucide-react';
 import { translate, type Language, type Message } from './locale';
 
 function wrap(prefix: string, suffix = prefix): StateCommand {
@@ -50,7 +51,7 @@ function block(before: string, after = ''): StateCommand {
   };
 }
 
-type EditItem = { label: Message; command: Command; shortcut?: string; level?: number };
+type EditItem = { label: Message; command: Command; shortcut?: string; level?: number; icon: LucideIcon };
 
 export type BlockKind = 'heading1' | 'heading2' | 'heading3' | 'quote' | 'bullets' | 'numbers' | 'tasks';
 
@@ -209,16 +210,17 @@ export function insertTable(rows: number, cols: number): StateCommand {
 }
 
 export const editItems: EditItem[][] = [
-  [{ label: 'undo', command: undo, shortcut: 'Mod-z' }, { label: 'redo', command: redo, shortcut: 'Mod-Shift-z' },
-    { label: 'findReplace', command: openSearchPanel, shortcut: 'Mod-f' }],
-  [{ label: 'bold', command: inlineCommands.bold, shortcut: 'Mod-b' }, { label: 'italic', command: inlineCommands.italic, shortcut: 'Mod-i' },
-    { label: 'strikethrough', command: inlineCommands.strikethrough }, { label: 'inlineCode', command: inlineCommands.code },
-    { label: 'link', command: inlineCommands.link, shortcut: 'Mod-k' }],
-  [1, 2, 3].map((level) => ({ label: 'heading', level, command: headingCommands[level as 1 | 2 | 3] })),
-  [{ label: 'quote', command: quoteCommand }, { label: 'bullets', command: bulletCommand },
-    { label: 'numbers', command: numberCommand },
-    { label: 'tasks', command: taskCommand }, { label: 'codeBlock', command: codeBlockCommand },
-    { label: 'divider', command: dividerCommand }],
+  [{ label: 'undo', command: undo, shortcut: 'Mod-z', icon: Undo2 }, { label: 'redo', command: redo, shortcut: 'Mod-Shift-z', icon: Redo2 },
+    { label: 'findReplace', command: openSearchPanel, shortcut: 'Mod-f', icon: Search }],
+  [{ label: 'bold', command: inlineCommands.bold, shortcut: 'Mod-b', icon: Bold }, { label: 'italic', command: inlineCommands.italic, shortcut: 'Mod-i', icon: Italic },
+    { label: 'strikethrough', command: inlineCommands.strikethrough, icon: Strikethrough }, { label: 'inlineCode', command: inlineCommands.code, icon: Code2 },
+    { label: 'link', command: inlineCommands.link, shortcut: 'Mod-k', icon: Link2 }],
+  [1, 2, 3].map((level) => ({ label: 'heading', level, command: headingCommands[level as 1 | 2 | 3],
+    icon: [Heading1, Heading2, Heading3][level - 1]! })),
+  [{ label: 'quote', command: quoteCommand, icon: Quote }, { label: 'bullets', command: bulletCommand, icon: List },
+    { label: 'numbers', command: numberCommand, icon: ListOrdered },
+    { label: 'tasks', command: taskCommand, icon: ListTodo }, { label: 'codeBlock', command: codeBlockCommand, icon: FileCode2 },
+    { label: 'divider', command: dividerCommand, icon: Minus }],
 ];
 
 export const editingTools = [search(), keymap.of([
