@@ -119,6 +119,9 @@ pub fn export(
             document
                 .save_epub(&path)
                 .map_err(|error| format!("The EPUB could not be written: {error}"))?;
+            // A reflowable book has no page margins of its own; add them before reporting success.
+            crate::epub::add_margins(&path)
+                .map_err(|error| format!("The EPUB stylesheet could not be updated: {error}"))?;
         }
     }
     Ok(Some(ExportResult {
@@ -305,6 +308,41 @@ mod tests {
     fn strips_extensions_and_separators_from_the_suggested_name() {
         assert_eq!(safe_stem("note.md"), "note");
         assert_eq!(safe_stem("a/b:c.md"), "b-c");
+    }
+
+    #[test]
+    fn an_exported_epub_receives_page_margins() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!(
+            "mdeditor-epub-margins-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("margins.epub");
+        let read = Document::from_markdown("# 标题\n\n正文。\n").unwrap();
+        read.document.save_epub(&path).unwrap();
+        crate::epub::add_margins(&path).unwrap();
+
+        let bytes = std::fs::read(&path).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut found = false;
+        for index in 0..archive.len() {
+            let mut entry = archive.by_index(index).unwrap();
+            let name = entry.name().unwrap().into_owned();
+            if name.ends_with("styles.css") {
+                let mut styles = String::new();
+                entry.read_to_string(&mut styles).unwrap();
+                assert!(styles.contains("@page { margin: 18mm; }"), "{styles}");
+                assert!(styles.contains("body { margin: 2.2em 1.7em"), "{styles}");
+                found = true;
+            }
+        }
+        assert!(found, "the exported EPUB has no stylesheet");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

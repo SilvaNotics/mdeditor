@@ -1,6 +1,7 @@
 use roxmltree::Document;
 use std::collections::HashMap;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
 use zip::ZipArchive;
 
 const MAX_EPUB: usize = 100 * 1024 * 1024;
@@ -221,10 +222,76 @@ fn decode_percent(source: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Reflowable EPUB readers ignore page boxes, so the generated workbook needs explicit body
+/// whitespace. rdocx writes every chapter with `<link href="styles.css">`; appending to that sheet is
+/// enough and keeps the package valid.
+const EPUB_MARGINS: &str = "\n/* Added by MDEditor: readable page whitespace. */\n@page { margin: 18mm; }\nbody { margin: 2.2em 1.7em !important; line-height: 1.65; }\nimg, svg, table { max-width: 100%; height: auto; }\n";
+
+/// Adds page whitespace to a freshly exported EPUB. The updated archive is written beside the book
+/// first so a failed rewrite never leaves the export truncated.
+pub fn add_margins(path: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let Some(updated) = widen_styles(&bytes)? else {
+        return Ok(());
+    };
+    let temporary = path.with_extension("epub.tmp");
+    std::fs::write(&temporary, updated).map_err(|error| error.to_string())?;
+    let copied = std::fs::copy(&temporary, path).map_err(|error| error.to_string());
+    let _ = std::fs::remove_file(&temporary);
+    copied.map(|_| ())
+}
+
+fn widen_styles(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| error.to_string())?;
+    let mut entries = Vec::with_capacity(archive.len());
+    let mut changed = false;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+        let name = entry
+            .name()
+            .map_err(|error| error.to_string())?
+            .into_owned();
+        let mut body = Vec::new();
+        entry
+            .read_to_end(&mut body)
+            .map_err(|error| error.to_string())?;
+        if name.ends_with("styles.css") {
+            let mut text = String::from_utf8_lossy(&body).into_owned();
+            text.push_str(EPUB_MARGINS);
+            body = text.into_bytes();
+            changed = true;
+        }
+        entries.push((name, body));
+    }
+    if !changed {
+        return Ok(None);
+    }
+    let mut buffer = Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut buffer);
+        let options: zip::write::FileOptions<'_, '_, ()> = zip::write::FileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .unix_permissions(0o644);
+        for (name, body) in entries {
+            // The EPUB specification requires an uncompressed, first `mimetype` entry.
+            let options = if name == "mimetype" {
+                options.compression_method(zip::CompressionMethod::Stored)
+            } else {
+                options
+            };
+            writer
+                .start_file(name, options)
+                .map_err(|error| error.to_string())?;
+            writer.write_all(&body).map_err(|error| error.to_string())?;
+        }
+        writer.finish().map_err(|error| error.to_string())?;
+    }
+    Ok(Some(buffer.into_inner()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn epub(files: &[(&str, &str)]) -> Vec<u8> {
         let mut buffer = Cursor::new(Vec::new());
@@ -261,5 +328,29 @@ mod tests {
         assert_eq!(normalize("../x"), None);
         assert_eq!(normalize("a/../b"), Some("b".into()));
         assert_eq!(normalize("a/b"), Some("a/b".into()));
+    }
+
+    #[test]
+    fn widens_the_exported_stylesheet_without_touching_other_entries() {
+        let bytes = epub(&[
+            ("mimetype", "application/epub+zip"),
+            ("EPUB/styles.css", "p { color: #000; }"),
+            ("EPUB/ch1.xhtml", "<html><body>One</body></html>"),
+        ]);
+        let widened = widen_styles(&bytes).unwrap().unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(widened)).unwrap();
+        let mut styles = String::new();
+        archive
+            .by_name("EPUB/styles.css")
+            .unwrap()
+            .read_to_string(&mut styles)
+            .unwrap();
+        assert!(styles.contains("p { color: #000; }"), "{styles}");
+        assert!(styles.contains("@page { margin: 18mm; }"), "{styles}");
+        assert!(styles.contains("body { margin: 2.2em 1.7em"), "{styles}");
+        assert_eq!(
+            archive.by_name("mimetype").unwrap().compression(),
+            zip::CompressionMethod::Stored
+        );
     }
 }

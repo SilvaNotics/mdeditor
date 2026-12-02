@@ -395,5 +395,5 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
   #print-root { display: block; }
   #print-root .rendered { max-width: none; margin: 0; padding: 0; }
   #print-root pre, #print-root table, #print-root img { break-inside: avoid; }
-  @page { size: A4; margin: 16mm; }
+  @page { size: A4; margin: 20mm; }
 }

@@ -72,14 +72,14 @@ fn start(window: &tauri::WebviewWindow, path: &Path) -> Result<(), String> {
                     settings
                         .SetShouldPrintHeaderAndFooter(false.into())
                         .map_err(|error| error.to_string())?;
-                    // A4, with the margins the print stylesheet expects.
+                    // A4 with generous margins; the print stylesheet keeps the same page box.
                     settings
                         .SetPageWidth(8.27)
                         .and_then(|_| settings.SetPageHeight(11.69))
-                        .and_then(|_| settings.SetMarginTop(0.5))
-                        .and_then(|_| settings.SetMarginBottom(0.5))
-                        .and_then(|_| settings.SetMarginLeft(0.5))
-                        .and_then(|_| settings.SetMarginRight(0.5))
+                        .and_then(|_| settings.SetMarginTop(0.79))
+                        .and_then(|_| settings.SetMarginBottom(0.79))
+                        .and_then(|_| settings.SetMarginLeft(0.79))
+                        .and_then(|_| settings.SetMarginRight(0.79))
                         .map_err(|error| error.to_string())?;
                 }
                 let handler =
