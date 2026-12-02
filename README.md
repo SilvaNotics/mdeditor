@@ -74,6 +74,14 @@ argument is a document (skipping options, requiring an existing regular file wit
 A second launch goes to the window that is already open: it loads the file in a permanent tab and
 brings that window forward instead of starting another process.
 
+### Resuming a session
+
+Closing the window and opening the editor again brings back the folder, the open notes and the active
+one, the sidebar and outline state (including their widths and folder branches), the section folds of
+every note, and the window size. This is kept in `session.json` in the same application directory as
+`settings.json` (or the portable `.mdeditor/` folder), never in your settings. Launching with a file
+— by argument, drop, or "Open with" — opens that file and restores only the sidebar and the window.
+
 ### Saving and autosave
 
 Named files are written after 750 ms without edits, and pending changes are flushed before a tab

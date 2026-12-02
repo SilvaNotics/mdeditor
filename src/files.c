@@ -310,3 +310,28 @@ int mdeditor_write_file(const char *path, const char *data, size_t len)
         return MDEDITOR_UTF8;
     return write_atomic(path, data, len);
 }
+
+int mdeditor_session_read(const char *path, mdeditor_buffer *out)
+{
+    if (!out)
+        return MDEDITOR_ARGUMENT;
+    memset(out, 0, sizeof *out);
+    int status = mdeditor_read_file(path, out);
+    // A session file is JSON and small; a larger one is not something this editor wrote, so it is
+    // refused instead of handed to the page.
+    if (status == MDEDITOR_OK && out->len > MDEDITOR_MAX_SESSION_BYTES) {
+        mdeditor_free(out->data);
+        out->data = NULL;
+        out->len = 0;
+        return MDEDITOR_LIMIT;
+    }
+    return status;
+}
+
+int mdeditor_session_write(const char *path, const char *data, size_t len)
+
+{
+    if (len > MDEDITOR_MAX_SESSION_BYTES)
+        return MDEDITOR_LIMIT;
+    return mdeditor_write_file(path, data, len);
+}

@@ -202,6 +202,28 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
   single click in the sidebar silently replaces the note the user asked to open.
 
+## Session restore
+
+- The last state lives in `session.json` next to `settings.json` (`~/.mdeditor/` or the portable
+  `.mdeditor/`), never inside the settings file. The C core enforces a 64 KiB bound, UTF-8 and an
+  atomic replace (`mdeditor_session_read` / `mdeditor_session_write` in `src/files.c`); Rust only
+  resolves the path (`config.rs`) and restores the window before the page is shown.
+- `innerSize()` reports **physical** pixels and scales with DPR: on a 1.5 display a 1000×700 logical
+  window saves as 1500×1050. Restore clamps to 520…16384 × 400…16384 and maximizes when recorded.
+- The `core:window:allow-inner-size` capability is required; without it `innerSize()` rejects and the
+  whole save path is caught and dropped silently — the session file then never changes.
+- A file named on the command line (or dropped, or opened through the OS) skips the remembered
+  documents and folder but still applies the layout (sidebars, widths, window). A normal close of
+  that run then overwrites the session with the new state.
+- The folder tree is controlled from `main.tsx`: `expanded` is a set of `parts.join('\u0000')` keys
+  and `Directory` loads its listing when the branch is open. Its effect must depend on that joined
+  key, not on the `parts` array identity, and must read `parts`/`onError` through refs: a new array
+  on every render restarts the effect, the cleanup cancels the pending listing, and the loading flag
+  then blocks a new one, leaving the branch stuck on "Loading…".
+- Folds are stored per file as heading line number plus the heading text; a fold is applied only
+  when the line still holds that text and `sectionAt` finds a heading with a body, so an edited file
+  does not fold the wrong section.
+
 ## Releases and hand-off
 
 - **Do not `git push` and do not create tags without an explicit instruction.** Local commits are fine.

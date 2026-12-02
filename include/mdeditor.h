@@ -24,6 +24,7 @@ enum {
 
 #define MDEDITOR_MAX_DOCUMENT_BYTES (16u * 1024u * 1024u)
 #define MDEDITOR_MAX_HTML_BYTES (64u * 1024u * 1024u)
+#define MDEDITOR_MAX_SESSION_BYTES (64u * 1024u)
 
 /* Paths are NUL-terminated UTF-8. Text can contain NUL and is sized in bytes.
  * Documents are limited to 16 MiB and rendered HTML to 64 MiB.
@@ -38,6 +39,11 @@ int mdeditor_write_file(const char *path, const char *data, size_t len);
  * and missing or directory arguments are skipped. Writes the path, NUL-terminated, and returns
  * 1 when one is found, 0 otherwise. A path that does not fit is skipped. */
 int mdeditor_open_argument(int argc, const char *const *argv, char *path, size_t capacity);
+/* The editor's session state — the window, the sidebars and the files that were open — lives in
+ * its own small file beside the settings instead of the settings file itself. Writes are atomic
+ * like document writes; reads accept only regular UTF-8 JSON up to MDEDITOR_MAX_SESSION_BYTES. */
+int mdeditor_session_read(const char *path, mdeditor_buffer *out);
+int mdeditor_session_write(const char *path, const char *data, size_t len);
 /* Preview output can contain untrusted raw HTML and must be sanitized before display.
  * With preview set to zero, source HTML is escaped. */
 int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *out);

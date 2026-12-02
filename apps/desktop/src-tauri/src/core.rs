@@ -38,6 +38,8 @@ extern "C" {
     fn mdeditor_read_file(path: *const c_char, out: *mut Buffer) -> c_int;
     fn mdeditor_write_file(path: *const c_char, text: *const c_char, len: usize) -> c_int;
     fn mdeditor_render(text: *const c_char, len: usize, preview: c_int, out: *mut Buffer) -> c_int;
+    fn mdeditor_session_read(path: *const c_char, out: *mut Buffer) -> c_int;
+    fn mdeditor_session_write(path: *const c_char, text: *const c_char, len: usize) -> c_int;
     fn mdeditor_error(status: c_int) -> *const c_char;
     fn mdeditor_free(buffer: *mut c_void);
     fn mdeditor_open_argument(
@@ -98,6 +100,20 @@ pub fn argument_path(arguments: &[String]) -> Option<PathBuf> {
 pub fn write(path: &Path, text: &str) -> Result<(), String> {
     let path = file_path(path)?;
     check(unsafe { mdeditor_write_file(path.as_ptr(), text.as_ptr().cast(), text.len()) })
+}
+
+/// Reads the editor session file. The C core enforces the regular-file, UTF-8 and size rules.
+pub fn session_read(path: &Path) -> Result<String, String> {
+    let path = file_path(path)?;
+    let mut output = Buffer::new();
+    let status = unsafe { mdeditor_session_read(path.as_ptr(), &mut output) };
+    output.into_string(status)
+}
+
+/// Writes the editor session file atomically, next to the settings instead of inside them.
+pub fn session_write(path: &Path, text: &str) -> Result<(), String> {
+    let path = file_path(path)?;
+    check(unsafe { mdeditor_session_write(path.as_ptr(), text.as_ptr().cast(), text.len()) })
 }
 
 pub fn render(text: &str) -> Result<String, String> {

@@ -90,5 +90,21 @@ int main(void)
     const char *no_argv[] = { "mdeditor" };
     CHECK(mdeditor_open_argument(1, no_argv, opened, sizeof opened) == 0);
     CHECK(remove("argument.md") == 0);
+
+    // Session state: a bounded JSON document beside the settings, never inside them.
+    const char session[] = "{\"version\":1,\"folder\":null}";
+    mdeditor_buffer state;
+    CHECK(mdeditor_session_read("missing-session.json", &state) == MDEDITOR_IO);
+    CHECK(state.data == NULL && state.len == 0);
+    CHECK(mdeditor_session_write("session-state.json", session, sizeof session - 1) == MDEDITOR_OK);
+    CHECK(mdeditor_session_read("session-state.json", &state) == MDEDITOR_OK);
+    CHECK(state.len == sizeof session - 1 && memcmp(state.data, session, state.len) == 0);
+    mdeditor_free(state.data);
+    CHECK(mdeditor_session_write("session-state.json", invalid, sizeof invalid - 1) == MDEDITOR_UTF8);
+    CHECK(mdeditor_session_write("session-state.json", session, MDEDITOR_MAX_SESSION_BYTES + 1) == MDEDITOR_LIMIT);
+    CHECK(mdeditor_session_write("", session, sizeof session - 1) == MDEDITOR_ARGUMENT);
+    CHECK(mdeditor_session_read(".", &state) == MDEDITOR_IO);
+    CHECK(state.data == NULL && state.len == 0);
+    CHECK(remove("session-state.json") == 0);
     return 0;
 }

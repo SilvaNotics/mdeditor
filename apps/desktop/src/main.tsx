@@ -17,6 +17,7 @@ import { createDiagramRenderer } from './diagrams';
 import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
 import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
 import { FileTree, workspaceParts, type FileInfo, type Folder, type OpenedFile } from './workspace';
+import { foldsChanged, foldsOf, parseSession, restoreFolds, type Session, type SessionFolds } from './session';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { outlineRows, outlineTree } from './outline';
 import { livePreview } from './live-preview';
@@ -125,6 +126,12 @@ function App({ settings }: { settings: SettingsState }) {
   const [outline, setOutline] = useState<{ tab: Tab; headings: Heading[] }>();
   const [readingHeadings, setReadingHeadings] = useState<ReadingHeading[]>([]);
   const [collapsedOutline, setCollapsedOutline] = useState<ReadonlySet<string>>(() => new Set());
+  // Folder branches live here so the session can remember which ones were open.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const [foldEpoch, bumpFoldEpoch] = useState(0);
+  // The page may finish restoring after an unmount in tests; never set state then.
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   const reading = active.mode === 'reading';
   const position = active.state.selection.main.head;
   const document = active.state.doc;
@@ -169,6 +176,8 @@ function App({ settings }: { settings: SettingsState }) {
         active.autosave.changed();
       }
       if (before.doc !== instance.state.doc || !before.selection.eq(instance.state.selection)) redraw();
+      // A fold changes neither text nor selection, so it needs its own signal for the session.
+      if (foldsChanged(transactions)) bumpFoldEpoch((count) => count + 1);
     } });
     editor.current = view;
     view.scrollDOM.scrollTop = active.scrollTop;
@@ -337,10 +346,11 @@ function App({ settings }: { settings: SettingsState }) {
         if (opened) openTab(opened);
       } else if (action === 'folder') {
         const result = await invoke<Folder | null>('pick_workspace');
-        if (result) { setFolder(result); setShowFiles(true); bumpRefresh(); }
+        if (result) { setFolder(result); setExpanded(new Set()); setShowFiles(true); bumpRefresh(); }
       } else if (action === 'closeFolder' && folder) {
         await invoke('close_workspace');
         setFolder(null);
+        setExpanded(new Set());
       } else if (action === 'refresh' && folder) {
         setFolder({ ...folder, entries: await invoke<Folder['entries']>('list_workspace', { parts: [] }) });
         bumpRefresh();
@@ -358,6 +368,8 @@ function App({ settings }: { settings: SettingsState }) {
         if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
       } else if (action === 'quit') {
         for (const item of tabs) if (!(await canLeave(item))) return;
+        // The last state has to be on disk before the window goes away.
+        await persistSession();
         // Closing the last window leaves the app running on macOS, so quitting ends the process.
         if (nativeChrome) await exit(0);
         else await getCurrentWindow().destroy();
@@ -389,18 +401,132 @@ function App({ settings }: { settings: SettingsState }) {
   const openDefaultRef = useRef(openDefault);
   openDefaultRef.current = openDefault;
 
+  // The remembered layout (sidebars and widths) also applies when a file was named on the command
+  // line: only the remembered documents and folder are skipped in that case.
+  function applyLayout(remembered: Session) {
+    setShowFiles(remembered.showFiles);
+    setShowOutline(remembered.showOutline);
+    if (remembered.filesWidth) setFilesWidth(remembered.filesWidth);
+    if (remembered.outlineWidth) setOutlineWidth(remembered.outlineWidth);
+  }
+
+  // Reopens the folder and documents of the last session. The layout is applied by the caller even
+  // when no document could be reopened, so only the documents here are allowed to fail quietly.
+  async function restoreDocuments(remembered: Session) {
+    let restoredFolder: Folder | null = null;
+    if (remembered.folder) {
+      try {
+        restoredFolder = await invoke<Folder>('open_workspace', { path: remembered.folder });
+      } catch {
+        restoredFolder = null;
+      }
+    }
+    const restored: Tab[] = [];
+    for (const path of remembered.tabs) {
+      try {
+        const opened = await invoke<OpenedFile>('open_path', { path });
+        const tab = new Tab(redraw, opened, false);
+        tab.state = restoreFolds(tab.state, remembered.folds[path]);
+        restored.push(tab);
+      } catch {
+        // A file that moved since the last session is simply not reopened.
+      }
+    }
+    if (!mounted.current) return false;
+    if (restoredFolder) {
+      // A folder that lost its listing must not take the window down with it.
+      setFolder({
+        name: restoredFolder.name,
+        path: restoredFolder.path,
+        entries: Array.isArray(restoredFolder.entries) ? restoredFolder.entries : [],
+      });
+      setExpanded(new Set(remembered.expanded));
+      bumpRefresh();
+    }
+    if (!restored.length) return false;
+    setTabs(restored);
+    setActive(restored[Math.max(0, Math.min(remembered.active, restored.length - 1))]!);
+    return true;
+  }
+
+  // Written on a debounce and again before quitting. The window is part of it; settings.json stays
+  // untouched so a tab or window move never rewrites the user's preferences.
+  async function persistSession() {
+    if (!isTauri()) return;
+    try {
+      const remembered = getCurrentWindow();
+      const [size, maximized] = await Promise.all([remembered.innerSize(), remembered.isMaximized()]);
+      const openTabs = tabs.filter((tab) => tab.file);
+      const folds: Record<string, SessionFolds[]> = {};
+      for (const tab of openTabs) folds[tab.file!.path] = foldsOf(tab.state);
+      const state: Session = {
+        version: 1,
+        folder: folder?.path ?? null,
+        expanded: folder ? Array.from(expanded) : [],
+        showFiles,
+        showOutline,
+        filesWidth: filesWidth ?? null,
+        outlineWidth: outlineWidth ?? null,
+        tabs: openTabs.map((tab) => tab.file!.path),
+        active: Math.max(0, openTabs.indexOf(active)),
+        window: { width: size.width, height: size.height, maximized },
+        folds,
+      };
+      await invoke('save_session', { state: JSON.stringify(state) });
+    } catch {
+      // Remembering the last session is a convenience; it must never interrupt the editing.
+    }
+  }
+
   useEffect(() => {
     if (!isTauri()) return;
     let stop: (() => void) | undefined;
+    let disposed = false;
     void listen<OpenedFile>('open-file', (event) => openDefaultRef.current(event.payload))
       .then((unlisten) => { stop = unlisten; })
       .catch((error) => setFileError(String(error)));
-    void invoke<OpenedFile | null>('open_startup_file')
-      .then((opened) => { if (opened) openDefaultRef.current(opened); })
-      .catch((error) => setFileError(String(error)));
-    void invoke<OpenedFile[]>('take_pending_files')
-      .then((files) => { for (const file of files) openDefaultRef.current(file); })
-      .catch((error) => setFileError(String(error)));
+    // Restore after the listener is registered, so a macOS open event that arrives during the
+    // launch is queued in PendingFiles and not lost. A file named on the command line wins over the
+    // remembered documents: the app opens that file and keeps only the layout.
+    void (async () => {
+      const [raw, startup, pending] = await Promise.all([
+        invoke<string | null>('load_session').catch(() => null),
+        invoke<OpenedFile | null>('open_startup_file').catch(() => null),
+        invoke<OpenedFile[]>('take_pending_files').catch(() => [] as OpenedFile[]),
+      ]);
+      if (disposed) return;
+      const remembered = parseSession(raw);
+      const handed = startup ? [startup, ...pending] : pending;
+      if (handed.length) {
+        for (const file of handed) openDefaultRef.current(file);
+        if (remembered) applyLayout(remembered);
+        return;
+      }
+      if (!remembered) return;
+      await restoreDocuments(remembered);
+      applyLayout(remembered);
+    })().catch((error) => setFileError(String(error)));
+    return () => {
+      disposed = true;
+      stop?.();
+    };
+  }, []);
+
+  // Remember the last session shortly after anything that belongs to it changes. The window size
+  // has its own signal because resizing changes no React state.
+  const persistRef = useRef(persistSession);
+  persistRef.current = persistSession;
+  useEffect(() => {
+    if (!isTauri()) return;
+    const timer = window.setTimeout(() => { void persistSession(); }, 500);
+    return () => window.clearTimeout(timer);
+  }, [tabs, active, folder, expanded, showFiles, showOutline, filesWidth, outlineWidth, foldEpoch]);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let stop: (() => void) | undefined;
+    void getCurrentWindow().onResized(() => { void persistRef.current(); })
+      .then((unlisten) => { stop = unlisten; })
+      .catch(() => {});
     return () => stop?.();
   }, []);
 
@@ -606,6 +732,13 @@ function App({ settings }: { settings: SettingsState }) {
     </header>
     <div className="shell">
     <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
+      expanded={expanded}
+      onToggleFolder={(parts) => setExpanded((current) => {
+        const next = new Set(current);
+        const key = parts.join('\u0000');
+        if (next.has(key)) next.delete(key); else next.add(key);
+        return next;
+      })}
       onPick={() => void perform('folder')} onNew={() => void perform('new')}
       onClose={() => void perform('closeFolder')} onRefresh={() => void perform('refresh')}
       resize={dockFiles && <SidebarResize side="left" label={t('resizeFiles')} controls="file-sidebar"

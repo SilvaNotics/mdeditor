@@ -90,6 +90,25 @@ impl Config {
         Self(path)
     }
 
+    fn session_path(&self) -> PathBuf {
+        self.0.join("session.json")
+    }
+
+    /// The session the editor had when it last closed, or `None` on a first run. This lives in its
+    /// own file so tab, fold and window changes never rewrite the user's preferences.
+    pub fn session(&self) -> Result<Option<String>, String> {
+        let path = self.session_path();
+        if !path.try_exists().map_err(|e| e.to_string())? {
+            return Ok(None);
+        }
+        core::session_read(&path).map(Some)
+    }
+
+    pub fn save_session(&self, json: &str) -> Result<(), String> {
+        fs::create_dir_all(&self.0).map_err(|e| e.to_string())?;
+        core::session_write(&self.session_path(), json)
+    }
+
     fn initialize(&self) -> Result<(PathBuf, PathBuf), String> {
         let themes = self.0.join("themes");
         fs::create_dir_all(&themes).map_err(|error| format!("{}: {error}", self.0.display()))?;

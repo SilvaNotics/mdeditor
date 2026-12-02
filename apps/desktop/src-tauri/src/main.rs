@@ -7,7 +7,7 @@ mod images;
 
 use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
@@ -275,6 +275,77 @@ async fn save_settings(app: AppHandle, theme: String, language: String) -> Resul
     background(move || app_config(&app)?.select(&theme, &language)).await
 }
 
+/// Reopens the folder the editor had open last time, without showing the folder picker. The path is
+/// checked exactly like a picker result: it must still exist and be a folder.
+#[tauri::command]
+async fn open_workspace(app: AppHandle, path: String) -> Result<Folder, String> {
+    background(move || {
+        let workspace = Workspace::new(Path::new(&path))?;
+        let folder = Folder {
+            name: workspace.label(),
+            path: workspace.display_path(),
+            entries: workspace.list(&[])?,
+        };
+        *app.state::<OpenWorkspace>()
+            .lock()
+            .map_err(|error| error.to_string())? = Some(workspace);
+        Ok(folder)
+    })
+    .await
+}
+
+/// Reopens a file the editor had open last time, without showing the file picker.
+#[tauri::command]
+async fn open_path(app: AppHandle, path: String) -> Result<OpenedFile, String> {
+    background(move || {
+        app.state::<OpenDocuments>()
+            .lock()
+            .map_err(|error| error.to_string())?
+            .open(Path::new(&path))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn load_session(app: AppHandle) -> Result<Option<String>, String> {
+    background(move || app_config(&app)?.session()).await
+}
+
+#[tauri::command]
+async fn save_session(app: AppHandle, state: String) -> Result<(), String> {
+    background(move || app_config(&app)?.save_session(&state)).await
+}
+
+/// Restores the window the user left behind before the page's first frame, so the window does not
+/// paint at the default size and then jump. The page stores the numbers in the session file.
+fn restore_window(app: &AppHandle, config: &config::Config) {
+    let Some(session) = config.session().ok().flatten() else {
+        return;
+    };
+    let Ok(session) = serde_json::from_str::<serde_json::Value>(&session) else {
+        return;
+    };
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    if let Some(remembered) = session.get("window") {
+        let width = remembered.get("width").and_then(|value| value.as_f64());
+        let height = remembered.get("height").and_then(|value| value.as_f64());
+        if let (Some(width), Some(height)) = (width, height) {
+            if (520.0..=16_384.0).contains(&width) && (400.0..=16_384.0).contains(&height) {
+                let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
+            }
+        }
+        if remembered
+            .get("maximized")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+        {
+            let _ = window.maximize();
+        }
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         // A second launch — a file dropped onto the executable, or a file association — hands its
@@ -321,6 +392,9 @@ fn main() {
                         .collect::<Vec<_>>(),
                 );
             }
+            if let Ok(config) = app_config(app.handle()) {
+                restore_window(app.handle(), &config);
+            }
             // The window is created hidden so the WebView never paints an empty frame. The page
             // shows it after its first commit; this is the fallback for a page that fails to run.
             let handle = app.handle().clone();
@@ -334,6 +408,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_document,
+            open_path,
+            open_workspace,
             open_startup_file,
             take_pending_files,
             pick_workspace,
@@ -346,7 +422,9 @@ fn main() {
             read_preview_image,
             open_external,
             load_settings,
-            save_settings
+            save_settings,
+            load_session,
+            save_session
         ])
         .build(tauri::generate_context!())
         .expect("failed to build MDEditor");
