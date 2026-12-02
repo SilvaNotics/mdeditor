@@ -12,6 +12,7 @@ interface Settings {
   language: Language;
   mineruKey: string;
   mineruEnabled: boolean;
+  mineruLanguage: string;
 }
 interface SettingsPayload extends Omit<Settings, 'language'> {
   language: string;
@@ -22,7 +23,7 @@ interface SettingsPayload extends Omit<Settings, 'language'> {
 }
 
 export function useSettings() {
-  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false });
+  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false, mineruLanguage: 'ch' });
   // Saving sends the whole settings object, so consecutive edits must build on the latest one and
   // reach the backend in order; otherwise a blur-saved key is overwritten by a stale theme change.
   const latest = useRef(preferences);
@@ -57,6 +58,7 @@ export function useSettings() {
       language,
       mineruKey: settings.mineruKey ?? '',
       mineruEnabled: Boolean(settings.mineruEnabled),
+      mineruLanguage: settings.mineruLanguage || 'ch',
     };
     latest.current = next;
     setPreferences(next);
@@ -187,6 +189,12 @@ function MineruSection({ state }: { state: SettingsState }) {
   useEffect(() => { setKey(state.preferences.mineruKey); }, [state.preferences.mineruKey]);
   const saved = state.preferences.mineruKey;
   const hint = 'mineru-key-hint';
+  // Value → label; labels stay in their own language so a Chinese reader still finds 日本語.
+  const ocrLanguages: [string, string][] = [
+    ['ch', '中文'], ['en', 'English'], ['japan', '日本語'], ['korean', '한국어'],
+    ['chinese_cht', '繁體中文'], ['latin', 'Latin'], ['arabic', 'العربية'],
+    ['cyrillic', 'Кириллица'], ['devanagari', 'देवनागरी'],
+  ];
 
   function commit() {
     const next = key.trim();
@@ -207,6 +215,13 @@ function MineruSection({ state }: { state: SettingsState }) {
           {reveal ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
         </button>
       </div>
+    </div>
+    <div className="setting-row">
+      <label htmlFor="settings-mineru-language">{t('mineruLanguage')}</label>
+      <select id="settings-mineru-language" value={state.preferences.mineruLanguage} disabled={state.busy}
+        onChange={(event) => void state.update({ mineruLanguage: event.target.value })}>
+        {ocrLanguages.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
     </div>
     <label className="setting-check">
       <input type="checkbox" checked={state.preferences.mineruEnabled}

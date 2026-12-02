@@ -42,11 +42,32 @@ struct Settings {
     mineru_key: String,
     #[serde(default, rename = "mineruEnabled")]
     mineru_enabled: bool,
+    /// OCR language hint for MinerU (`ch`, `en`, `japan`, …). Defaults to Chinese because the
+    /// application's audience writes Chinese; the settings page exposes the usual choices.
+    #[serde(default = "default_mineru_language", rename = "mineruLanguage")]
+    mineru_language: String,
 }
 
 fn default_language() -> String {
     "en".into()
 }
+
+fn default_mineru_language() -> String {
+    MINERU_LANGUAGES[0].into()
+}
+
+/// The languages MinerU accepts for its OCR hint, in the order the settings page shows them.
+pub const MINERU_LANGUAGES: [&str; 9] = [
+    "ch",
+    "en",
+    "japan",
+    "korean",
+    "chinese_cht",
+    "latin",
+    "arabic",
+    "cyrillic",
+    "devanagari",
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -55,6 +76,7 @@ impl Default for Settings {
             language: default_language(),
             mineru_key: String::new(),
             mineru_enabled: false,
+            mineru_language: default_mineru_language(),
         }
     }
 }
@@ -85,6 +107,8 @@ pub struct ThemeSettings {
     mineru_key: String,
     #[serde(rename = "mineruEnabled")]
     mineru_enabled: bool,
+    #[serde(rename = "mineruLanguage")]
+    mineru_language: String,
     obsidian: Vec<ObsidianTheme>,
     directory: String,
     files: Vec<ThemeFile>,
@@ -126,7 +150,7 @@ impl Config {
         fs::create_dir_all(&themes).map_err(|error| format!("{}: {error}", self.0.display()))?;
         let settings = self.0.join("settings.json");
         if !settings.try_exists().map_err(|e| e.to_string())? {
-            self.select("system", "en", "", false)?;
+            self.select("system", "en", "", false, "ch")?;
         }
         Ok((settings, themes))
     }
@@ -137,8 +161,10 @@ impl Config {
         language: &str,
         mineru_key: &str,
         mineru_enabled: bool,
+        mineru_language: &str,
     ) -> Result<(), String> {
         if !matches!(language, "en" | "zh" | "ja" | "fr" | "de" | "ru")
+            || !MINERU_LANGUAGES.contains(&mineru_language)
             || theme.is_empty()
             || theme.len() > 1024
         {
@@ -156,6 +182,7 @@ impl Config {
             language: language.to_owned(),
             mineru_key: mineru_key.to_owned(),
             mineru_enabled,
+            mineru_language: mineru_language.to_owned(),
         })
         .map_err(|e| e.to_string())?;
         let path = self.0.join("settings.json");
@@ -171,12 +198,16 @@ impl Config {
         Ok(())
     }
 
-    /// The import token and whether import is enabled, read from settings.json.
-    pub fn mineru(&self) -> Result<(String, bool), String> {
+    /// The import token, whether import is enabled, and the OCR language hint.
+    pub fn mineru(&self) -> Result<(String, bool, String), String> {
         let (settings, _) = self.initialize()?;
         let text = core::read(&settings)?;
         let settings: Settings = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        Ok((settings.mineru_key, settings.mineru_enabled))
+        Ok((
+            settings.mineru_key,
+            settings.mineru_enabled,
+            settings.mineru_language,
+        ))
     }
 
     pub fn themes(&self) -> Result<ThemeSettings, String> {
@@ -234,6 +265,7 @@ impl Config {
             language: preferences.language,
             mineru_key: preferences.mineru_key,
             mineru_enabled: preferences.mineru_enabled,
+            mineru_language: preferences.mineru_language,
             obsidian,
             directory: themes.to_string_lossy().into_owned(),
             files,
@@ -289,7 +321,7 @@ mod tests {
         let executable = base.join("MDEditor.app/Contents/MacOS/mdeditor-desktop");
         let global = locate(Ok(executable.clone()), || Ok(base.join("home"))).unwrap();
         assert_eq!(global.themes().unwrap().theme, "system");
-        global.select("midnight", "de", "", false).unwrap();
+        global.select("midnight", "de", "", false, "ch").unwrap();
         assert_eq!(global.themes().unwrap().theme, "midnight");
         fs::write(base.join(PORTABLE_MARKER), "").unwrap();
         let portable = locate(Ok(executable), || {
@@ -340,17 +372,23 @@ mod tests {
         assert_eq!(themes.language, "zh");
         assert_eq!(themes.mineru_key, "");
         assert!(!themes.mineru_enabled);
+        assert_eq!(themes.mineru_language, "ch");
 
-        assert!(config.select("system", "zh", "", true).is_err());
+        assert!(config.select("system", "zh", "", true, "ch").is_err());
+        assert!(config
+            .select("system", "zh", "secret", false, "klingon")
+            .is_err());
         config
-            .select("system", "zh", "  secret-token  ", true)
+            .select("system", "zh", "  secret-token  ", true, "en")
             .unwrap();
         let themes = config.themes().unwrap();
         assert_eq!(themes.mineru_key, "secret-token");
         assert!(themes.mineru_enabled);
+        assert_eq!(themes.mineru_language, "en");
         let text = fs::read_to_string(base.join(".mdeditor/settings.json")).unwrap();
         assert!(text.contains("\"mineruKey\": \"secret-token\""));
         assert!(text.contains("\"mineruEnabled\": true"));
+        assert!(text.contains("\"mineruLanguage\": \"en\""));
         fs::remove_dir_all(base).unwrap();
     }
 }

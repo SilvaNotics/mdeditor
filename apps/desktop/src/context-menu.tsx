@@ -236,24 +236,35 @@ function CustomTable({ label, confirm, rowsLabel, columnsLabel, onPick }: {
   columnsLabel?: string;
   onPick: (rows: number, cols: number) => void;
 }) {
-  const [rows, setRows] = useState(3);
-  const [cols, setCols] = useState(3);
-  const number = (value: string, min: number, max: number) => {
+  const [rows, setRows] = useState('3');
+  const [cols, setCols] = useState('3');
+  // Keep the field text as typed: clearing it must not snap back to 1 before the next digit.
+  const within = (value: string, min: number, max: number) => {
     const parsed = Number.parseInt(value, 10);
-    return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : min;
+    return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : null;
+  };
+  const rowCount = within(rows, 1, 20);
+  const colCount = within(cols, 1, 10);
+  const create = () => {
+    if (rowCount !== null && colCount !== null) onPick(rowCount, colCount);
   };
   return <div className="table-custom">
     <div className="table-custom-head">{label}</div>
     <div className="table-custom-fields">
       <label><span>{rowsLabel ?? 'Rows'}</span>
         <input type="number" min={1} max={20} value={rows} aria-label={rowsLabel ?? 'Rows'}
-          onChange={(event) => setRows(number(event.target.value, 1, 20))} />
+          onChange={(event) => setRows(event.target.value)}
+          onBlur={() => setRows(String(rowCount ?? 3))}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); create(); } }} />
       </label>
       <label><span>{columnsLabel ?? 'Columns'}</span>
         <input type="number" min={1} max={10} value={cols} aria-label={columnsLabel ?? 'Columns'}
-          onChange={(event) => setCols(number(event.target.value, 1, 10))} />
+          onChange={(event) => setCols(event.target.value)}
+          onBlur={() => setCols(String(colCount ?? 3))}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); create(); } }} />
       </label>
     </div>
-    <button type="button" className="primary" onClick={() => onPick(rows, cols)}>{confirm}</button>
+    <button type="button" className="primary" disabled={rowCount === null || colCount === null}
+      onClick={create}>{confirm}</button>
   </div>;
 }

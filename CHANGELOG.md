@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.3 — 2026-12-03
+
+- **Choose the MinerU OCR language** in **Settings → Import**. The hint was hard-coded to Chinese; Chinese, English, Japanese, Korean, Traditional Chinese, Latin, Arabic, Cyrillic and Devanagari are now selectable and sent with the upload.
+- **Cancel a running import.** The progress banner has a **Cancel** button; the worker stops at the next three-second poll or stage boundary and reports "Import cancelled" instead of leaving the window disabled.
+- **Custom table fields** keep whatever you type: clearing the rows or columns box no longer snaps to 1, the Create button waits for a valid size, and Enter creates the table.
+- Saving only one preference no longer overwrites the other settings: the backend fills omitted fields from the settings already on disk.
+
 ## v0.5.2 — 2026-12-02
 
 - **Packaging:** the portable archive no longer ships `.mdeditor-portable`, so extracting and double-clicking just works and keeps settings in `~/.mdeditor`. Only a marker the user adds themselves stores settings beside the executable. `licenses/` is regenerated with the new dependencies.

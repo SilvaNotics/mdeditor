@@ -28,8 +28,10 @@ pub struct ImportResult {
 pub fn import(
     app: &AppHandle,
     folder_parts: &[String],
+    cancel: &mineru::Cancel,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Option<ImportResult>, ImportError> {
+    cancel.check()?;
     let Some(picked) = app
         .dialog()
         .file()
@@ -62,6 +64,7 @@ pub fn import(
         });
         let book = epub::convert_preferred(&path, &bytes)
             .map_err(|error| ImportError::new("rejected", error))?;
+        cancel.check()?;
         Archive {
             markdown: book.markdown,
             images: book
@@ -72,7 +75,7 @@ pub fn import(
         }
     } else {
         let config = app_config(app).map_err(|error| ImportError::new("rejected", error))?;
-        let (key, enabled) = config
+        let (key, enabled, language) = config
             .mineru()
             .map_err(|error| ImportError::new("rejected", error))?;
         if !enabled || key.is_empty() {
@@ -86,7 +89,7 @@ pub fn import(
             .and_then(|value| value.to_str())
             .unwrap_or("document")
             .to_owned();
-        mineru::extract(&key, &name, &bytes, progress)?
+        mineru::extract(&key, &name, &bytes, &language, cancel, progress)?
     };
     let Archive {
         mut markdown,

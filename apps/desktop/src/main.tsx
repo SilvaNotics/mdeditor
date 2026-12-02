@@ -610,13 +610,15 @@ function App({ settings }: { settings: SettingsState }) {
       const raw = error as { code?: string; message?: string } | string;
       const code = typeof raw === 'object' ? raw.code : '';
       const detail = typeof raw === 'object' ? raw.message : String(raw);
-      const key = code === 'notConfigured' ? 'importNeedsKey'
+      const key = code === 'cancelled' ? 'importCancelled'
+        : code === 'notConfigured' ? 'importNeedsKey'
         : code === 'unauthorized' ? 'importUnauthorized'
         : code === 'network' ? 'importNetwork'
         : code === 'tooLarge' ? 'importTooLarge'
         : code === 'unsupported' ? 'importUnsupported'
         : 'importRejected';
-      setFileError(t(key, { message: detail ?? '' }));
+      if (code === 'cancelled') setNotice(t('importCancelled'));
+      else setFileError(t(key, { message: detail ?? '' }));
     } finally {
       unlisten?.();
       setImportProgress(null);
@@ -1164,6 +1166,7 @@ function App({ settings }: { settings: SettingsState }) {
             : importProgress.stage === 'reading' ? 'importReading'
             : importProgress.stage === 'downloading' ? 'importDownloading' : 'importProcessing')}</span>
           {importProgress.totalPages > 0 && <span>{t('importPages', { done: importProgress.extractedPages, total: importProgress.totalPages })}</span>}
+          <button type="button" onClick={() => { void invoke('cancel_import').catch(() => {}); }}>{t('cancel')}</button>
         </div>}
         <div className="document-body" data-welcome={welcome}>
           <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} onContextMenu={openContext} />

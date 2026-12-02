@@ -328,13 +328,19 @@ async fn save_settings(
     language: String,
     mineru_key: Option<String>,
     mineru_enabled: Option<bool>,
+    mineru_language: Option<String>,
 ) -> Result<(), String> {
     background(move || {
-        app_config(&app)?.select(
+        let config = app_config(&app)?;
+        // A page that only changes the theme must not wipe the import settings; fields it leaves
+        // out keep the value already on disk.
+        let (current_key, current_enabled, current_language) = config.mineru()?;
+        config.select(
             &theme,
             &language,
-            mineru_key.as_deref().unwrap_or_default(),
-            mineru_enabled.unwrap_or(false),
+            mineru_key.as_deref().unwrap_or(&current_key),
+            mineru_enabled.unwrap_or(current_enabled),
+            mineru_language.as_deref().unwrap_or(&current_language),
         )
     })
     .await
@@ -383,7 +389,10 @@ async fn export_pdf(app: AppHandle, suggested: String) -> Result<Option<String>,
 async fn import_document(
     app: AppHandle,
     folder: Option<Vec<String>>,
+    cancel: State<'_, mineru::Cancel>,
 ) -> Result<Option<import::ImportResult>, mineru::ImportError> {
+    cancel.reset();
+    let cancel = cancel.inner().clone();
     let emitter = app.clone();
     // The import reports a structured error (a code the page translates), so it cannot go through
     // `background`, which flattens every failure to a string.
@@ -391,10 +400,21 @@ async fn import_document(
         let mut progress = |event: mineru::Progress| {
             let _ = emitter.emit("import-progress", event);
         };
-        import::import(&app, folder.as_deref().unwrap_or_default(), &mut progress)
+        import::import(
+            &app,
+            folder.as_deref().unwrap_or_default(),
+            &cancel,
+            &mut progress,
+        )
     })
     .await
     .map_err(|error| mineru::ImportError::new("rejected", error.to_string()))?
+}
+
+/// Stops the import that is running, if any. The worker notices at the next poll or stage boundary.
+#[tauri::command]
+fn cancel_import(cancel: State<'_, mineru::Cancel>) {
+    cancel.cancel();
 }
 
 /// Reopens the folder the editor had open last time, without showing the folder picker. The path is
@@ -689,6 +709,7 @@ fn main() {
         .manage(OpenWorkspace::default())
         .manage(StartupPath::default())
         .manage(PendingFiles::default())
+        .manage(mineru::Cancel::default())
         .plugin(tauri_plugin_dialog::init())
         // The editor supplies its own context menus; the plugin gives Cut/Copy/Paste real system
         // clipboard access, which WebView2 does not expose to `navigator.clipboard` reliably.
@@ -763,7 +784,8 @@ fn main() {
             pdf_support,
             export_document,
             export_pdf,
-            import_document
+            import_document,
+            cancel_import
         ])
         .build(tauri::generate_context!())
         .expect("failed to build MDEditor");

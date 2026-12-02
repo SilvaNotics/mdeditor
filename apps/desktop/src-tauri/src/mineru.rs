@@ -1,6 +1,8 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::{Cursor, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const API: &str = "https://mineru.net/api/v4";
@@ -48,13 +50,44 @@ pub struct Archive {
     pub images: Vec<ArchiveImage>,
 }
 
+/// A flag shared with the import command so the user can stop a long MinerU job. The HTTP requests
+/// themselves cannot be aborted, but a poll waits only three seconds, so a cancel is observed
+/// promptly and the next request is never sent.
+#[derive(Clone, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    pub fn reset(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn cancelled(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    pub fn check(&self) -> Result<(), ImportError> {
+        if self.cancelled() {
+            Err(ImportError::new("cancelled", "The import was cancelled"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// One document converted by MinerU.
 pub fn extract(
     key: &str,
     name: &str,
     bytes: &[u8],
+    language: &str,
+    cancel: &Cancel,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Archive, ImportError> {
+    cancel.check()?;
     if bytes.is_empty() {
         return Err(ImportError::new("unsupported", "The file is empty"));
     }
@@ -80,7 +113,7 @@ pub fn extract(
     });
     let body = json!({
         "model_version": "vlm",
-        "language": "ch",
+        "language": language,
         "enable_formula": true,
         "enable_table": true,
         "files": [{ "name": name, "data_id": "mdeditor" }],
@@ -128,6 +161,7 @@ pub fn extract(
     });
     let started = Instant::now();
     loop {
+        cancel.check()?;
         if started.elapsed() > POLL_LIMIT {
             return Err(ImportError::new(
                 "rejected",
@@ -177,6 +211,7 @@ pub fn extract(
                     .filter(|url| !url.is_empty())
                     .ok_or_else(|| ImportError::new("rejected", "MinerU returned no archive"))?;
                 let archive = download(&client, url)?;
+                cancel.check()?;
                 return markdown_from_zip(&archive);
             }
             "failed" => {
@@ -437,9 +472,14 @@ mod tests {
             .into_owned();
         let mut stages = Vec::new();
 
-        let archive = extract(&key, &name, &bytes, &mut |progress| {
-            stages.push(progress.stage)
-        })
+        let archive = extract(
+            &key,
+            &name,
+            &bytes,
+            "ch",
+            &Cancel::default(),
+            &mut |progress| stages.push(progress.stage),
+        )
         .expect("MinerU conversion");
         let super::Archive { markdown, images } = archive;
         println!(
@@ -449,5 +489,15 @@ mod tests {
             markdown.chars().take(60).collect::<String>()
         );
         assert!(markdown.contains("MinerU"));
+    }
+
+    #[test]
+    fn cancellation_is_observed_and_reset() {
+        let cancel = Cancel::default();
+        assert!(cancel.check().is_ok());
+        cancel.cancel();
+        assert_eq!(cancel.check().unwrap_err().code, "cancelled");
+        cancel.reset();
+        assert!(cancel.check().is_ok());
     }
 }
