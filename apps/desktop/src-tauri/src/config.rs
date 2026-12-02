@@ -42,8 +42,8 @@ struct Settings {
     mineru_key: String,
     #[serde(default, rename = "mineruEnabled")]
     mineru_enabled: bool,
-    /// OCR language hint for MinerU (`ch`, `en`, `japan`, …). Defaults to Chinese because the
-    /// application's audience writes Chinese; the settings page exposes the usual choices.
+    /// OCR language hint for MinerU (`auto`, `ch`, `en`, `japan`, …). `auto` lets the model
+    /// decide; the settings page exposes the usual choices.
     #[serde(default = "default_mineru_language", rename = "mineruLanguage")]
     mineru_language: String,
 }
@@ -57,7 +57,9 @@ fn default_mineru_language() -> String {
 }
 
 /// The languages MinerU accepts for its OCR hint, in the order the settings page shows them.
-pub const MINERU_LANGUAGES: [&str; 9] = [
+/// `auto` sends no hint at all and lets the VLM read the document as it is.
+pub const MINERU_LANGUAGES: [&str; 10] = [
+    "auto",
     "ch",
     "en",
     "japan",
@@ -150,7 +152,7 @@ impl Config {
         fs::create_dir_all(&themes).map_err(|error| format!("{}: {error}", self.0.display()))?;
         let settings = self.0.join("settings.json");
         if !settings.try_exists().map_err(|e| e.to_string())? {
-            self.select("system", "en", "", false, "ch")?;
+            self.select("system", "en", "", false, "auto")?;
         }
         Ok((settings, themes))
     }
@@ -372,7 +374,7 @@ mod tests {
         assert_eq!(themes.language, "zh");
         assert_eq!(themes.mineru_key, "");
         assert!(!themes.mineru_enabled);
-        assert_eq!(themes.mineru_language, "ch");
+        assert_eq!(themes.mineru_language, "auto");
 
         assert!(config.select("system", "zh", "", true, "ch").is_err());
         assert!(config

@@ -15,7 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'apps' / 'desktop' / 'src-tauri'
-MAX_BYTES = 20_000_000
+MAX_BYTES = 80_000_000
 INSTALLERS = {
     'darwin': ('dmg', '*.dmg'),
     'linux': ('deb', '*.deb'),

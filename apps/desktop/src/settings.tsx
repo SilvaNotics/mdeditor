@@ -23,7 +23,7 @@ interface SettingsPayload extends Omit<Settings, 'language'> {
 }
 
 export function useSettings() {
-  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false, mineruLanguage: 'ch' });
+  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false, mineruLanguage: 'auto' });
   // Saving sends the whole settings object, so consecutive edits must build on the latest one and
   // reach the backend in order; otherwise a blur-saved key is overwritten by a stale theme change.
   const latest = useRef(preferences);
@@ -58,7 +58,7 @@ export function useSettings() {
       language,
       mineruKey: settings.mineruKey ?? '',
       mineruEnabled: Boolean(settings.mineruEnabled),
-      mineruLanguage: settings.mineruLanguage || 'ch',
+      mineruLanguage: settings.mineruLanguage || 'auto',
     };
     latest.current = next;
     setPreferences(next);
@@ -191,7 +191,7 @@ function MineruSection({ state }: { state: SettingsState }) {
   const hint = 'mineru-key-hint';
   // Value → label; labels stay in their own language so a Chinese reader still finds 日本語.
   const ocrLanguages: [string, string][] = [
-    ['ch', '中文'], ['en', 'English'], ['japan', '日本語'], ['korean', '한국어'],
+    ['auto', t('mineruAutoLanguage')], ['ch', '中文'], ['en', 'English'], ['japan', '日本語'], ['korean', '한국어'],
     ['chinese_cht', '繁體中文'], ['latin', 'Latin'], ['arabic', 'العربية'],
     ['cyrillic', 'Кириллица'], ['devanagari', 'देवनागरी'],
   ];

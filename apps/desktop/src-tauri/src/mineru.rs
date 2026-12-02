@@ -111,13 +111,17 @@ pub fn extract(
         extracted_pages: 0,
         total_pages: 0,
     });
-    let body = json!({
+    let mut body = json!({
         "model_version": "vlm",
-        "language": language,
         "enable_formula": true,
         "enable_table": true,
         "files": [{ "name": name, "data_id": "mdeditor" }],
     });
+    // `auto` is our own choice meaning "let the VLM read it"; sending the literal value would be
+    // rejected, so the hint is simply omitted.
+    if language != "auto" {
+        body["language"] = Value::String(language.to_owned());
+    }
     let response = client
         .post(format!("{API}/file-urls/batch"))
         .header("Authorization", format!("Bearer {key}"))

@@ -142,7 +142,8 @@ file through WebView2. macOS and Linux build the PDF with the same document rend
 dialog is needed.
 
 **File → Import** accepts PDF, Word, and EPUB. PDF and Word go through the [MinerU](https://mineru.net)
-online API: enter a token from your MinerU account in **Settings → Import**, pick the OCR language,
+online API: enter a token from your MinerU account in **Settings → Import**, pick the OCR language
+(**Auto** lets the model detect it),
 enable it, then pick a file. The upload, polling, and Markdown download are handled by the app;
 progress is shown in the document pane, with a **Cancel** button that stops the job at the next poll. EPUB is converted locally and never leaves the machine; when [Pandoc](https://pandoc.org)
 is on `PATH` it is used for the conversion (better footnotes, nested tables, and media), and the built-in
