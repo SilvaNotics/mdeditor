@@ -267,6 +267,7 @@ fn markdown_from_zip(bytes: &[u8]) -> Result<Archive, ImportError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| ImportError::new("rejected", error.to_string()))?;
     let mut markdown = None;
+    let mut fallback = None;
     let mut images = Vec::new();
     for index in 0..archive.len() {
         let mut file = archive
@@ -276,17 +277,22 @@ fn markdown_from_zip(bytes: &[u8]) -> Result<Archive, ImportError> {
             Ok(name) => name.into_owned(),
             Err(_) => continue,
         };
-        if name.ends_with("full.md") {
+        let lower = name.to_ascii_lowercase();
+        if lower.ends_with(".md") {
             let mut data = Vec::new();
             file.by_ref()
                 .take(MAX_RESULT)
                 .read_to_end(&mut data)
                 .map_err(|error| ImportError::new("rejected", error.to_string()))?;
-            markdown = Some(decode_markdown(&data));
+            let text = decode_markdown(&data);
+            if name.ends_with("full.md") {
+                markdown = Some(text);
+            } else {
+                fallback = Some(text);
+            }
             continue;
         }
         let name = name.trim_start_matches("./").to_owned();
-        let lower = name.to_ascii_lowercase();
         if name.is_empty()
             || !IMAGE_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix))
             || images.len() >= MAX_IMAGES
@@ -303,8 +309,11 @@ fn markdown_from_zip(bytes: &[u8]) -> Result<Archive, ImportError> {
         }
         images.push(ArchiveImage { name, bytes: data });
     }
-    let markdown =
-        markdown.ok_or_else(|| ImportError::new("rejected", "The result contains no Markdown"))?;
+    // The cloud API names the result `full.md`; a few pipelines (and older local layouts) use
+    // `auto/auto.md`, so any Markdown is accepted when `full.md` is absent.
+    let markdown = markdown
+        .or(fallback)
+        .ok_or_else(|| ImportError::new("rejected", "The result contains no Markdown"))?;
     if markdown.trim().is_empty() {
         return Err(ImportError::new("rejected", "The converted note is empty"));
     }
@@ -401,6 +410,20 @@ mod tests {
         assert_eq!(archive.images[0].bytes, b"png-bytes");
         assert_eq!(archive.images[1].name, "anything/images/nested/b.jpg");
         assert_eq!(archive.images[2].name, "anything/table_1.jpg");
+    }
+
+    #[test]
+    fn accepts_any_markdown_when_full_md_is_absent() {
+        let bytes = zip_with(&[
+            ("auto/auto.md", "# Auto"),
+            ("auto/images/a.png", "png-bytes"),
+        ]);
+        let archive = markdown_from_zip(&bytes).unwrap();
+        assert_eq!(archive.markdown, "# Auto");
+        assert_eq!(archive.images[0].name, "auto/images/a.png");
+
+        let bytes = zip_with(&[("full.md", "# Full"), ("auto/auto.md", "# Auto")]);
+        assert_eq!(markdown_from_zip(&bytes).unwrap().markdown, "# Full");
     }
 
     #[test]
