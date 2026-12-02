@@ -391,8 +391,27 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 #print-root { display: none; }
 @media print {
   /* The app locks html/body to the window so its panes scroll themselves. Printing keeps that
-     lock unless it is released here, and the paged output then stops after the first viewport. */
-  html, body { height: auto; overflow: visible; background: #fff; }
+     lock unless it is released here, and the paged output then stops after the first viewport.
+     `color-scheme: light` is not cosmetic: with the application's dark scheme still active the
+     print canvas itself is filled with the browser's dark page colour (#121212), so every A4
+     margin prints as a black frame around the white body. */
+  /* Print in the light palette no matter which theme the editor is wearing: a dark page with
+     light text is unreadable on paper, and the dark scheme paints the page canvas itself. */
+  :root {
+    color-scheme: light !important;
+    --background: #fff !important;
+    --surface: #fff !important;
+    --panel: #eef2f8 !important;
+    --hover: #e6edf9 !important;
+    --text: #202b3d !important;
+    --muted: #52627a !important;
+    --border: #dce3ed !important;
+    --accent: #254fd5 !important;
+    --on-accent: #fff !important;
+    --code: #edf2f9 !important;
+    --selection: #cdddfa !important;
+  }
+  html, body { height: auto; overflow: visible; background: #fff !important; }
   #root, dialog, .context-menu, .context-panel, .menu-panel { display: none !important; }
   #print-root { display: block; }
   #print-root .rendered { max-width: none; margin: 0; padding: 0; }

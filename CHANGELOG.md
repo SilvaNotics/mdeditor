@@ -8,6 +8,7 @@
 - Add **Settings → Import** for the MinerU token and the enable switch. The token is stored in `settings.json`; enabling requires a non-empty token.
 - Disable the WebView2 default context menu and suppress browser context menus elsewhere, so native menus no longer appear behind the app's own.
 - Keep table-size grids, submenus, and print-only output inside the CSP-safe stylesheet; the PDF render root is a plain element outside the app shell.
+- Print the PDF in the light palette. The editor's dark `color-scheme` also painted the print canvas, so every A4 margin came out as a black frame around the white body; the print stylesheet now forces a light scheme and the light palette, so the page is white with dark text and 20 mm margins whatever theme is active.
 
 ## v0.4.3 — 2026-12-02
 
