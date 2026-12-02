@@ -135,6 +135,11 @@ function mimeOf(value: string) {
 function imageSource(source: string): ImageSource | null {
   const raw = source.trim();
   if (!raw || /[\u0000-\u001f\u007f]/u.test(raw)) return null;
+  // An import without an open folder embeds its pictures in the Markdown, so a draft keeps them.
+  // Only a base64 raster image is accepted, and the size is bounded like a local file.
+  if (/^data:image\/(?:png|jpe?g|gif|webp|bmp|tiff);base64,[A-Za-z0-9+/=]+$/i.test(raw)) {
+    return raw.length <= 12 * 1024 * 1024 ? { kind: 'remote', url: raw } : null;
+  }
   if (/^https:\/\//i.test(raw)) {
     return mimeOf(raw) ? { kind: 'remote', url: raw } : null;
   }

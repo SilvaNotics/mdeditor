@@ -158,10 +158,20 @@ impl Config {
             mineru_enabled,
         })
         .map_err(|e| e.to_string())?;
-        core::write(&self.0.join("settings.json"), &(settings + "\n"))
+        let path = self.0.join("settings.json");
+        core::write(&path, &(settings + "\n"))?;
+        // The file holds an API token. It is readable by this account only where the platform has
+        // POSIX permissions; Windows inherits the per-user ACL of the profile directory.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
-    /// The import token, read straight from settings.json. The page never sees it.
+    /// The import token and whether import is enabled, read from settings.json.
     pub fn mineru(&self) -> Result<(String, bool), String> {
         let (settings, _) = self.initialize()?;
         let text = core::read(&settings)?;

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use zip::ZipArchive;
 
 const MAX_EPUB: usize = 100 * 1024 * 1024;
@@ -10,6 +11,7 @@ const MAX_ENTRY: usize = 16 * 1024 * 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024;
 const MAX_IMAGES: usize = 500;
 const MAX_CHAPTERS: usize = 2000;
+const MAX_TEXT: usize = 64 * 1024 * 1024;
 
 /// A book flattened into Markdown plus the pictures it referenced. Names are relative to a
 /// synthetic `images/` folder so the importer can treat EPUB and MinerU results the same way.
@@ -28,6 +30,24 @@ pub fn convert_preferred(path: &Path, bytes: &[u8]) -> Result<Book, String> {
     convert(bytes)
 }
 
+/// GUI applications on macOS do not inherit the shell PATH, so Homebrew's usual locations are probed
+/// before giving up and relying on the built-in reader.
+fn pandoc_binary() -> String {
+    if let Some(configured) = std::env::var_os("MDEDITOR_PANDOC") {
+        return Path::new(&configured).to_string_lossy().into_owned();
+    }
+    for candidate in [
+        "/opt/homebrew/bin/pandoc",
+        "/usr/local/bin/pandoc",
+        "/usr/bin/pandoc",
+    ] {
+        if Path::new(candidate).is_file() {
+            return candidate.to_owned();
+        }
+    }
+    "pandoc".to_owned()
+}
+
 fn pandoc(path: &Path) -> Option<Book> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -38,7 +58,7 @@ fn pandoc(path: &Path) -> Option<Book> {
     std::fs::create_dir_all(&directory).ok()?;
     let media = directory.join("media");
     let output = directory.join("note.md");
-    let status = Command::new("pandoc")
+    let mut child = Command::new(pandoc_binary())
         .arg("-f")
         .arg("epub")
         .arg("-t")
@@ -52,16 +72,32 @@ fn pandoc(path: &Path) -> Option<Book> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status();
+        .spawn()
+        .ok()?;
+    // A damaged book must not leave the import thread (and the disabled window) waiting forever.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
     let book = match status {
-        Ok(status) if status.success() => std::fs::read_to_string(&output)
+        Some(status) if status.success() => std::fs::read_to_string(&output)
             .ok()
             .filter(|markdown| !markdown.trim().is_empty())
             .map(|markdown| {
                 let mut images: Vec<(String, Vec<u8>)> = Vec::new();
                 let mut seen: HashMap<String, Vec<u8>> = HashMap::new();
                 let mut names: HashMap<String, String> = HashMap::new();
-                collect_media(&media, &mut images, &mut seen, &mut names);
+                collect_media(&media, &media, &mut images, &mut seen, &mut names);
                 let markdown = retarget(&markdown, &names);
                 Book { markdown, images }
             }),
@@ -72,9 +108,11 @@ fn pandoc(path: &Path) -> Option<Book> {
 }
 
 /// Walks Pandoc's media folder and stores every picture under an `images/` name. The lookup map goes
-/// from the archive basename to that stored reference, which is what `retarget` substitutes.
+/// from both the archive path (`media/<dir>/<file>`) and the bare file name to that stored reference:
+/// two books can hold two different `cover.png`, and the path keeps them apart.
 fn collect_media(
     directory: &Path,
+    root: &Path,
     images: &mut Vec<(String, Vec<u8>)>,
     seen: &mut HashMap<String, Vec<u8>>,
     names: &mut HashMap<String, String>,
@@ -85,7 +123,7 @@ fn collect_media(
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            collect_media(&path, images, seen, names);
+            collect_media(&path, root, images, seen, names);
             continue;
         }
         if images.len() >= MAX_IMAGES {
@@ -104,6 +142,15 @@ fn collect_media(
             continue;
         };
         let target = unique_name(&format!("images/{name}"), &bytes, seen);
+        if let Ok(relative) = path.strip_prefix(root) {
+            let key = relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/")
+                .to_ascii_lowercase();
+            names.insert(format!("media/{key}"), target.clone());
+        }
         names
             .entry(base.to_ascii_lowercase())
             .or_insert(target.clone());
@@ -142,7 +189,12 @@ fn retarget(markdown: &str, names: &HashMap<String, String>) -> String {
             .next()
             .unwrap_or_default();
         let key = decode_percent(file).to_ascii_lowercase();
-        match names.get(&key) {
+        let path_key = media_key(destination);
+        match path_key
+            .as_deref()
+            .and_then(|key| names.get(key))
+            .or_else(|| names.get(&key))
+        {
             Some(target) => {
                 out.push_str(&rest[start..start + open]);
                 out.push_str(target);
@@ -160,6 +212,22 @@ fn retarget(markdown: &str, names: &HashMap<String, String>) -> String {
 fn destination_start(text: &str) -> Option<(usize, usize)> {
     let index = text.find("](")?;
     Some((index, 2))
+}
+
+/// Normalizes a Pandoc media destination to the `media/<relative path>` key used by `collect_media`.
+/// Pandoc may write `media/abc/pic.png`, `./media/abc/pic.png`, or an absolute temporary path.
+fn media_key(destination: &str) -> Option<String> {
+    let path = destination.replace('\\', "/");
+    let marker = path.rfind("/media/").map(|index| index + 1);
+    let slice = match marker {
+        Some(index) => &path[index..],
+        None => path.strip_prefix("./").unwrap_or(&path),
+    };
+    if slice.starts_with("media/") {
+        Some(decode_percent(slice).to_ascii_lowercase())
+    } else {
+        None
+    }
 }
 
 /// Converts an EPUB into one Markdown document locally. MinerU does not accept EPUB uploads, and a
@@ -205,6 +273,7 @@ pub fn convert(bytes: &[u8]) -> Result<Book, String> {
         );
     }
     let mut chapters: Vec<String> = Vec::new();
+    let mut text_bytes = 0usize;
     let mut images: Vec<(String, Vec<u8>)> = Vec::new();
     let mut referenced: std::collections::HashMap<String, Vec<u8>> =
         std::collections::HashMap::new();
@@ -231,7 +300,12 @@ pub fn convert(bytes: &[u8]) -> Result<Book, String> {
                 &mut images,
                 &mut referenced,
             );
-            chapters.push(html_to_markdown(&html));
+            let chapter = html_to_markdown(&html);
+            text_bytes += chapter.len();
+            if text_bytes > MAX_TEXT {
+                return Err("The EPUB contains too much text to import".into());
+            }
+            chapters.push(chapter);
         }
     }
     if chapters.is_empty() {
@@ -249,7 +323,12 @@ pub fn convert(bytes: &[u8]) -> Result<Book, String> {
                     &mut images,
                     &mut referenced,
                 );
-                chapters.push(html_to_markdown(&html));
+                let chapter = html_to_markdown(&html);
+                text_bytes += chapter.len();
+                if text_bytes > MAX_TEXT {
+                    return Err("The EPUB contains too much text to import".into());
+                }
+                chapters.push(chapter);
             }
             if chapters.len() >= MAX_CHAPTERS {
                 break;
@@ -600,9 +679,16 @@ pub fn add_margins(path: &Path) -> Result<(), String> {
     };
     let temporary = path.with_extension("epub.tmp");
     std::fs::write(&temporary, updated).map_err(|error| error.to_string())?;
-    let copied = std::fs::copy(&temporary, path).map_err(|error| error.to_string());
-    let _ = std::fs::remove_file(&temporary);
-    copied.map(|_| ())
+    #[cfg(unix)]
+    let replaced = std::fs::rename(&temporary, path).map_err(|error| error.to_string());
+    #[cfg(windows)]
+    let replaced = std::fs::remove_file(path)
+        .map_err(|error| error.to_string())
+        .and_then(|_| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
+    if replaced.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    replaced
 }
 
 fn widen_styles(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
@@ -710,6 +796,23 @@ mod tests {
         );
         assert_eq!(markdown.matches("images/pic.png").count(), 2, "{markdown}");
         assert!(markdown.contains("[page](chapter.md)"), "{markdown}");
+    }
+
+    #[test]
+    fn duplicate_picture_names_follow_their_own_folder() {
+        let mut names = HashMap::new();
+        names.insert("media/one/pic.png".to_owned(), "images/pic.png".to_owned());
+        names.insert(
+            "media/two/pic.png".to_owned(),
+            "images/pic-2.png".to_owned(),
+        );
+        names.insert("pic.png".to_owned(), "images/pic.png".to_owned());
+        let markdown = retarget(
+            "![one](media/one/pic.png)\n![two](<C:/tmp/media/two/pic.png>)",
+            &names,
+        );
+        assert!(markdown.contains("![one](images/pic.png)"), "{markdown}");
+        assert!(markdown.contains("![two](images/pic-2.png)"), "{markdown}");
     }
 
     #[test]

@@ -26,6 +26,15 @@ test('renders math and isolates Pele SVG as an image', async () => {
   expect(result.querySelector('svg')).toBeNull();
 });
 
+test('keeps a base64 picture embedded by a folder-less import', async () => {
+  const result = await buildPreview(
+    '<img src="data:image/png;base64,iVBORw0KGgo=" alt="Embedded">',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelector('img')?.getAttribute('src'))
+    .toBe('data:image/png;base64,iVBORw0KGgo=');
+});
+
 test('keeps failed content readable and limits preview image requests to relative raster files', async () => {
   const load = vi.fn().mockRejectedValue(new Error('missing'));
   const result = await buildPreview(

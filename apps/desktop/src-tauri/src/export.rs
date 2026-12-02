@@ -99,7 +99,8 @@ pub fn export(
             filename: image.filename.as_str(),
         })
         .collect();
-    let read = Document::from_markdown_with_options(markdown, None, &resources)
+    let markdown = html_tables_to_markdown(markdown);
+    let read = Document::from_markdown_with_options(&markdown, None, &resources)
         .map_err(|error| format!("The document could not be converted: {error}"))?;
     let mut document = read.document;
     match kind {
@@ -150,10 +151,11 @@ fn collect_images(markdown: &str, directory: Option<&Path>) -> (Vec<Image>, usiz
         if !seen.insert(source.clone()) {
             continue;
         }
-        if source.starts_with("http://")
-            || source.starts_with("https://")
-            || source.starts_with("data:")
-        {
+        if source.starts_with("data:") {
+            // Embedded pictures are already part of the Markdown; they are neither remote nor missing.
+            continue;
+        }
+        if source.starts_with("http://") || source.starts_with("https://") {
             remote += 1;
             continue;
         }
@@ -180,10 +182,12 @@ fn collect_images(markdown: &str, directory: Option<&Path>) -> (Vec<Image>, usiz
     (images, remote, missing)
 }
 
-/// The destinations of Markdown images, in document order. A simple scanner is enough here: this
-/// is not a Markdown parser, and the renderer has already validated what the document means.
+/// The destinations of Markdown images, in document order. The scanner ignores fenced blocks and
+/// inline code, where an `![…](…)` is an example rather than a picture, and accepts a destination
+/// with unescaped spaces unless a quoted title follows it.
 fn image_sources(markdown: &str) -> Vec<String> {
-    let bytes = markdown.as_bytes();
+    let masked = mask_code(markdown);
+    let bytes = masked.as_bytes();
     let mut found = Vec::new();
     let mut index = 0usize;
     while index + 1 < bytes.len() {
@@ -191,7 +195,7 @@ fn image_sources(markdown: &str) -> Vec<String> {
             index += 1;
             continue;
         }
-        let Some(label_end) = markdown[index + 2..].find("](").map(|at| index + 2 + at) else {
+        let Some(label_end) = masked[index + 2..].find("](").map(|at| index + 2 + at) else {
             break;
         };
         if label_end + 2 >= bytes.len() {
@@ -205,7 +209,7 @@ fn image_sources(markdown: &str) -> Vec<String> {
             break;
         }
         let source = if bytes[start] == b'<' {
-            let Some(end) = markdown[start + 1..].find('>').map(|at| start + 1 + at) else {
+            let Some(end) = masked[start + 1..].find('>').map(|at| start + 1 + at) else {
                 break;
             };
             markdown[start + 1..end].to_string()
@@ -225,11 +229,12 @@ fn image_sources(markdown: &str) -> Vec<String> {
                 end += 1;
             }
             let raw = markdown[start..end].trim();
-            // A destination may be followed by a title: `![alt](path "title")`.
-            raw.split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .to_string()
+            // A destination may be followed by a title: `![alt](path "title")`; spaces before the
+            // quote are the separator, not part of the path.
+            match raw.find(" \"") {
+                Some(at) => raw[..at].trim().to_string(),
+                None => raw.to_string(),
+            }
         };
         if !source.is_empty() {
             found.push(source);
@@ -237,6 +242,79 @@ fn image_sources(markdown: &str) -> Vec<String> {
         index = label_end + 2;
     }
     found
+}
+
+/// Replaces the contents of fenced code blocks and inline code spans with spaces, keeping byte
+/// offsets aligned with the original so destinations can still be sliced out of it.
+fn mask_code(markdown: &str) -> String {
+    let mut masked: Vec<u8> = markdown.as_bytes().to_vec();
+    let mut cursor = 0usize;
+    let mut fence: Option<(u8, usize)> = None;
+    for line in markdown.split_inclusive('\n') {
+        let start = cursor;
+        cursor += line.len();
+        let trimmed = line.trim_start();
+        let marker = trimmed.as_bytes().first().copied();
+        if let Some(byte) = marker.filter(|byte| *byte == b'`' || *byte == b'~') {
+            let run = trimmed
+                .bytes()
+                .take_while(|candidate| *candidate == byte)
+                .count();
+            if run >= 3 {
+                if fence.is_some_and(|(open, size)| open == byte && run >= size) {
+                    fence = None;
+                    masked[start..cursor].fill(b' ');
+                    continue;
+                }
+                if fence.is_none() {
+                    fence = Some((byte, run));
+                    masked[start..cursor].fill(b' ');
+                    continue;
+                }
+            }
+        }
+        if fence.is_some() {
+            masked[start..cursor].fill(b' ');
+        }
+    }
+    // Inline spans: a run of N backticks ends at the next run of exactly N backticks.
+    let mut index = 0usize;
+    while index < masked.len() {
+        if masked[index] != b'`' {
+            index += 1;
+            continue;
+        }
+        let run = masked[index..]
+            .iter()
+            .take_while(|byte| **byte == b'`')
+            .count();
+        let opener = index;
+        let mut search = index + run;
+        let mut close = None;
+        while search < masked.len() {
+            if masked[search] == b'`' {
+                let size = masked[search..]
+                    .iter()
+                    .take_while(|byte| **byte == b'`')
+                    .count();
+                if size == run {
+                    close = Some(search + size);
+                    break;
+                }
+                search += size;
+            } else {
+                search += 1;
+            }
+        }
+        match close {
+            Some(end) => {
+                masked[opener..end].fill(b' ');
+                index = end;
+            }
+            None => index += run,
+        }
+    }
+    String::from_utf8_lossy(&masked).into_owned()
 }
 
 fn decode_percent(source: &str) -> String {
@@ -284,9 +362,126 @@ fn safe_stem(name: &str) -> String {
         .to_string()
 }
 
+/// rdocx's Markdown reader follows CommonMark and drops raw HTML, and MinerU writes its tables as
+/// `<table>` blocks. Convert just those blocks into pipe tables so Word and EPUB keep the content;
+/// the PDF path uses the browser, which handles the HTML natively.
+fn html_tables_to_markdown(markdown: &str) -> String {
+    let lower = markdown.to_ascii_lowercase();
+    let mut out = String::with_capacity(markdown.len());
+    let mut cursor = 0;
+    while let Some(start) = lower[cursor..].find("<table") {
+        let start = cursor + start;
+        out.push_str(&markdown[cursor..start]);
+        let Some(end) = lower[start..].find("</table>") else {
+            out.push_str(&markdown[start..]);
+            return out;
+        };
+        let end = start + end + "</table>".len();
+        match table_to_pipe(&markdown[start..end]) {
+            Some(table) => {
+                out.push_str("\n\n");
+                out.push_str(&table);
+                out.push_str("\n\n");
+            }
+            None => out.push_str(&markdown[start..end]),
+        }
+        cursor = end;
+    }
+    out.push_str(&markdown[cursor..]);
+    out
+}
+
+fn table_to_pipe(table: &str) -> Option<String> {
+    let lower = table.to_ascii_lowercase();
+    let mut rows = Vec::new();
+    let mut cursor = 0;
+    while let Some(start) = lower[cursor..].find("<tr") {
+        let start = cursor + start;
+        let row_end = lower[start..].find("</tr>").map(|end| start + end)?;
+        let row = &table[start..row_end];
+        let cells = cells_of(row);
+        if !cells.is_empty() {
+            rows.push(cells);
+        }
+        cursor = row_end + "</tr>".len();
+    }
+    let header = rows.first()?;
+    let columns = header.len();
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    lines.push(format!("| {} |", header.join(" | ")));
+    lines.push(format!("| {} |", vec!["---"; columns].join(" | ")));
+    for row in rows.iter().skip(1) {
+        let mut cells = row.clone();
+        cells.resize(columns, String::new());
+        lines.push(format!("| {} |", cells.join(" | ")));
+    }
+    Some(lines.join("\n"))
+}
+
+fn cells_of(row: &str) -> Vec<String> {
+    let lower = row.to_ascii_lowercase();
+    let mut cells = Vec::new();
+    let mut cursor = 0;
+    while let Some(start) = lower[cursor..].find("<t") {
+        let start = cursor + start;
+        let rest = &lower[start..];
+        if !(rest.starts_with("<td") || rest.starts_with("<th")) {
+            cursor = start + 2;
+            continue;
+        }
+        let Some(open_end) = rest.find('>') else {
+            break;
+        };
+        let content_start = start + open_end + 1;
+        let close = lower[content_start..]
+            .find("</td>")
+            .or_else(|| lower[content_start..].find("</th>"));
+        let Some(close) = close else { break };
+        let close = content_start + close;
+        cells.push(cell_text(&row[content_start..close]));
+        cursor = close + 5;
+    }
+    cells
+}
+
+fn cell_text(html: &str) -> String {
+    let mut text = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for character in html.chars() {
+        match character {
+            '<' => in_tag = true,
+            '>' if in_tag => in_tag = false,
+            _ if !in_tag => text.push(character),
+            _ => {}
+        }
+    }
+    let text = text
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('|', "\\|")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn converts_raw_html_tables_for_rdocx() {
+        let markdown = "# Table\n\n<table><tr><th>语言</th><th>Year</th></tr>\
+            <tr><td>Rust &amp; C</td><td>2010</td></tr></table>\n\nAfter";
+        let converted = html_tables_to_markdown(markdown);
+        assert!(converted.contains("| 语言 | Year |"));
+        assert!(converted.contains("| --- | --- |"));
+        assert!(converted.contains("| Rust & C | 2010 |"));
+        assert!(converted.contains("After"));
+    }
 
     #[test]
     fn reads_markdown_image_destinations() {
@@ -294,7 +489,10 @@ mod tests {
             image_sources("![a](img/one.png) and ![b](<two words.png> \"title\")"),
             ["img/one.png", "two words.png"]
         );
-        assert_eq!(image_sources("`![a](img/no.png)`"), ["img/no.png"]);
+        assert_eq!(image_sources("![a](my pic.png)"), ["my pic.png"]);
+        assert!(image_sources("`![a](img/no.png)`").is_empty());
+        assert!(image_sources("```\n![a](img/no.png)\n```\n![b](yes.png)")
+            .contains(&"yes.png".to_owned()));
         assert!(image_sources("plain text").is_empty());
     }
 

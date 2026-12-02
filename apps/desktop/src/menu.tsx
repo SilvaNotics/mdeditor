@@ -1,9 +1,10 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 
-export function Menu({ className, label, children }: {
+export function Menu({ className, label, children, onOpenChange }: {
   className: string;
   label: ReactNode;
   children: (close: () => void) => ReactNode;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
@@ -22,7 +23,7 @@ export function Menu({ className, label, children }: {
     trigger.current?.focus();
   }
 
-  return <details ref={menu} className={`menu ${className}`} onKeyDown={(event) => {
+  return <details ref={menu} className={`menu ${className}`} onToggle={(event) => onOpenChange?.(event.currentTarget.open)} onKeyDown={(event) => {
     if (event.key === 'Escape' && menu.current?.open) {
       event.stopPropagation();
       close();

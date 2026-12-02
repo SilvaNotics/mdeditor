@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
-import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, X } from 'lucide-react';
+import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -118,6 +118,9 @@ function App({ settings }: { settings: SettingsState }) {
   const [previewError, setPreviewError] = useState('');
   const [notice, setNotice] = useState('');
   const [context, setContext] = useState<{ x: number; y: number; selection: boolean; format: FormatState } | null>(null);
+  // The File menu's Export flyout opens on hover through CSS; this state also lets a keyboard user
+  // press Enter on the trigger and walk into the panel.
+  const [fileExportOpen, setFileExportOpen] = useState(false);
   const [importProgress, setImportProgress] = useState<{ stage: string; extractedPages: number; totalPages: number } | null>(null);
   // The folder the tree has focused, which is where an import writes when a workspace is open.
   const importFolder = useRef<string[]>([]);
@@ -164,9 +167,15 @@ function App({ settings }: { settings: SettingsState }) {
   const saveStatus = t(active.autosave.writing ? 'saving' : active.autosave.error ? 'saveFailed'
     : active.dirty ? (active.file ? 'savePending' : 'unsavedDraft') : active.file ? 'saved' : 'newNote');
 
-  // Outside the editor's own menus nothing may show a platform menu (Inspect, Reload, Back).
+  // Outside the editor's own menus nothing may show a platform menu (Inspect, Reload, Back), but a
+  // text field keeps its native menu so the MinerU key can still be pasted with the mouse.
   useEffect(() => {
-    const suppress = (event: MouseEvent) => event.preventDefault();
+    const suppress = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, [contenteditable="true"]') &&
+          !target.closest('.cm-editor')) return;
+      event.preventDefault();
+    };
     window.addEventListener('contextmenu', suppress);
     return () => window.removeEventListener('contextmenu', suppress);
   }, []);
@@ -481,12 +490,13 @@ function App({ settings }: { settings: SettingsState }) {
         kind,
         markdown: active.state.doc.toString(),
         source: active.file?.path ?? null,
-        suggested: active.welcome ? 'Untitled.md' : active.name,
+        suggested: active.name,
       });
       if (!result) return;
       const name = result.path.split(/[\\/]/).pop() ?? result.path;
       setNotice(t('exported', { name }) + (result.remoteImages > 0
-        ? ` ${t('exportRemoteImages', { count: result.remoteImages })}` : ''));
+        ? ` ${t('exportRemoteImages', { count: result.remoteImages })}` : '') + (result.missingImages > 0
+        ? ` ${t('exportMissingImages', { count: result.missingImages })}` : ''));
     } catch (error) {
       exportError(error);
     } finally {
@@ -505,7 +515,7 @@ function App({ settings }: { settings: SettingsState }) {
       const root = window.document.getElementById('print-root');
       if (!root) throw new Error('The print container is missing');
       root.className = 'rendered print-root';
-      root.dataset.title = active.welcome ? t('untitled') : active.name;
+      root.dataset.title = active.name;
       root.replaceChildren(fragment);
       const images = Array.from(root.querySelectorAll('img'));
       await Promise.all(images.map((image) => image.complete ? Promise.resolve() : new Promise<void>((resolve) => {
@@ -516,12 +526,24 @@ function App({ settings }: { settings: SettingsState }) {
       try {
         if (await invoke<boolean>('pdf_support')) {
           const path = await invoke<string | null>('export_pdf', {
-            suggested: (active.welcome ? t('untitled') : active.name).replace(/\.md$/i, '') + '.pdf',
+            suggested: active.name.replace(/\.md$/i, '') + '.pdf',
           });
           if (path) setNotice(t('exported', { name: path.split(/[\\/]/).pop() ?? path }));
         } else {
-          // macOS and Linux keep the system print dialog; "Save as PDF" lives there.
-          window.print();
+          // macOS and Linux have no WebView print-to-PDF, so the native renderer (rdocx) writes the
+          // PDF directly. It is less theme-faithful than the Windows print path but works everywhere.
+          const result = await invoke<{ path: string; remoteImages: number; missingImages: number } | null>('export_document', {
+            kind: 'pdf',
+            markdown: active.state.doc.toString(),
+            source: active.file?.path ?? null,
+            suggested: active.name.replace(/\.md$/i, '') + '.pdf',
+          });
+          if (result) {
+            const name = result.path.split(/[\\/]/).pop() ?? result.path;
+            setNotice(t('exported', { name }) + (result.remoteImages > 0
+              ? ` ${t('exportRemoteImages', { count: result.remoteImages })}` : '') + (result.missingImages > 0
+              ? ` ${t('exportMissingImages', { count: result.missingImages })}` : ''));
+          }
         }
       } finally {
         root.replaceChildren();
@@ -568,10 +590,11 @@ function App({ settings }: { settings: SettingsState }) {
     setWorking(true);
     setFileError('');
     setImportProgress({ stage: 'preparing', extractedPages: 0, totalPages: 0 });
-    const unlisten = await listen<{ stage: string; extractedPages: number; totalPages: number }>('import-progress', (event) => {
-      setImportProgress(event.payload);
-    });
+    let unlisten: (() => void) | undefined;
     try {
+      unlisten = await listen<{ stage: string; extractedPages: number; totalPages: number }>('import-progress', (event) => {
+        setImportProgress(event.payload);
+      });
       const result = await invoke<{ title: string; markdown: string; file: FileInfo | null } | null>('import_document', {
         folder: importFolder.current,
       });
@@ -595,7 +618,7 @@ function App({ settings }: { settings: SettingsState }) {
         : 'importRejected';
       setFileError(t(key, { message: detail ?? '' }));
     } finally {
-      unlisten();
+      unlisten?.();
       setImportProgress(null);
       setWorking(false);
     }
@@ -605,6 +628,16 @@ function App({ settings }: { settings: SettingsState }) {
     const view = editor.current;
     if (!view || reading) return;
     event.preventDefault();
+    // WebView2 does not move the caret on a right click by itself. Insert and Paste are inserted at
+    // the caret, so put it where the user pointed unless the click lands inside the current selection.
+    const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+    if (position !== null) {
+      const current = view.state.selection.main;
+      if (position < current.from || position > current.to) {
+        view.dispatch({ selection: { anchor: position } });
+      }
+    }
+    view.focus();
     setContext({
       x: event.clientX,
       y: event.clientY,
@@ -889,11 +922,11 @@ function App({ settings }: { settings: SettingsState }) {
       { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', action: () => performRef.current('save') },
       { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
       { item: 'Separator' },
-      { id: 'import', text: text('importMenu'), enabled: !reading, action: () => void importRef.current() },
-      { text: text('export'), enabled: !active.welcome, items: [
-        { id: 'exportPdf', text: text('exportPdf'), action: () => void exportPdfRef.current() },
-        { id: 'exportEpub', text: text('exportEpub'), action: () => void exportMarkdownRef.current('epub') },
-        { id: 'exportWord', text: text('exportWord'), action: () => void exportMarkdownRef.current('word') },
+      { id: 'import', text: text('importMenu'), action: () => void importRef.current() },
+      { text: text('export'), enabled: !active.welcome && !working, items: [
+        { id: 'exportPdf', text: text('exportPdf'), enabled: !working, action: () => void exportPdfRef.current() },
+        { id: 'exportEpub', text: text('exportEpub'), enabled: !working, action: () => void exportMarkdownRef.current('epub') },
+        { id: 'exportWord', text: text('exportWord'), enabled: !working, action: () => void exportMarkdownRef.current('word') },
       ] },
       { item: 'Separator' },
       { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => settingsDialog.current?.showModal() },
@@ -928,7 +961,7 @@ function App({ settings }: { settings: SettingsState }) {
       if (!disposed) setNativeMenu(false);
     });
     return () => { disposed = true; };
-  }, [language, folder, reading, active]);
+  }, [language, folder, reading, active, working]);
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open) return;
@@ -973,7 +1006,7 @@ function App({ settings }: { settings: SettingsState }) {
           <PanelLeft size={17} aria-hidden="true" />
         </button>
         <div className="menu-bar">
-          <Menu className="file-menu" label={t('fileMenu')}>
+          <Menu className="file-menu" label={t('fileMenu')} onOpenChange={(open) => { if (!open) setFileExportOpen(false); }}>
             {(close) => <div className="menu-panel command-list" aria-label={t('fileMenu')}>
               {([
                 ['new', FilePlus2, 'newNote', 'N'], ['open', FileText, 'openFile', 'O'], ['folder', FolderOpen, 'openFolder', '⇧ O'],
@@ -986,8 +1019,9 @@ function App({ settings }: { settings: SettingsState }) {
               <button type="button" disabled={working} onClick={() => { close(); void importFile(); }}>
                 <FileUp size={15} aria-hidden="true" />{t('importMenu')}
               </button>
-              <div className="menu-submenu">
-                <button type="button" disabled={working || welcome} aria-haspopup="menu">
+              <div className="menu-submenu" data-open={fileExportOpen} onPointerLeave={() => setFileExportOpen(false)}>
+                <button type="button" disabled={working || welcome} aria-haspopup="menu" aria-expanded={fileExportOpen}
+                  onClick={() => setFileExportOpen((open) => !open)}>
                   <FileDown size={15} aria-hidden="true" />{t('export')}<ChevronRight size={14} aria-hidden="true" className="menu-submenu-arrow" />
                 </button>
                 <div className="menu-panel submenu-panel" role="menu" aria-label={t('export')}>
@@ -1010,6 +1044,26 @@ function App({ settings }: { settings: SettingsState }) {
           </Menu>
           <Menu className="edit-menu" label={t('editMenu')}>
             {(close) => <div className="menu-panel command-list" aria-label={t('editMenu')}>
+              <div className="command-section">
+                <button type="button" disabled={working || reading} onClick={() => { close(); void copySelection(true); }}>
+                  <Scissors size={15} aria-hidden="true" />{t('cut')}<kbd>{shortcutLabel('X')}</kbd>
+                </button>
+                <button type="button" disabled={working || reading} onClick={() => { close(); void copySelection(false); }}>
+                  <Clipboard size={15} aria-hidden="true" />{t('copy')}<kbd>{shortcutLabel('C')}</kbd>
+                </button>
+                <button type="button" disabled={working || reading} onClick={() => { close(); void pasteClipboard(); }}>
+                  <ClipboardPaste size={15} aria-hidden="true" />{t('paste')}<kbd>{shortcutLabel('V')}</kbd>
+                </button>
+                <button type="button" disabled={working || reading} onClick={() => {
+                  close();
+                  const view = editor.current;
+                  if (!view) return;
+                  view.focus();
+                  view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+                }}>
+                  <TextSelect size={15} aria-hidden="true" />{t('selectAll')}<kbd>{shortcutLabel('A')}</kbd>
+                </button>
+              </div>
               {editItems.map((section, index) => <div key={index} className="command-section">
                 {section.map(({ label, level, shortcut, command, icon: Icon }) => <button key={label + (level ?? '')} type="button"
                   disabled={working || reading} onClick={() => {

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.5.2 — 2026-12-02
+
+- **Packaging:** the portable archive no longer ships `.mdeditor-portable`, so extracting and double-clicking just works and keeps settings in `~/.mdeditor`. Only a marker the user adds themselves stores settings beside the executable. `licenses/` is regenerated with the new dependencies.
+- **Imports without a folder** keep their pictures: they are embedded as `data:` images in the draft (up to 24 MB), and an oversized batch is refused with a clear message instead of leaving dead links. A draft imported this way also saves under its imported title.
+- **Import safety:** total picture size is capped, a failed picture write removes the folder it created, Windows device names (`CON`, `LPT1`, …) are rejected in titles, settings that hold the API token are owner-only on POSIX, and an EPUB whose Pandoc run hangs is stopped after a minute. Duplicate picture names in an EPUB now keep their own image instead of pointing at the first one.
+- **Word and EPUB keep MinerU tables:** raw `<table>` blocks are converted to pipe tables before the DOCX/EPUB writer, which dropped raw HTML.
+- **Keyboard and pointer menus:** the editor context menu moves the caret to the click, supports arrow keys/Home/End/Enter/Escape and opens submenus with Right/Enter. **File → Export** opens by click as well as hover and can be reached with Tab, and the in-app **Edit** menu gained Cut/Copy/Paste/Select All.
+- **Paste in the API-key field** works again: the native context menu is still suppressed in the editor and the app chrome, but not in ordinary text inputs.
+- **Export accuracy:** images inside fenced or inline code are no longer counted, destinations with spaces are read correctly, embedded `data:` pictures are not reported as remote, and missing pictures are named in the notice.
+- **macOS/Linux PDF** is written directly by the document renderer instead of opening the system print dialog; Windows keeps the themed `PrintToPdf` path.
+- Import no longer leaves the window disabled if the progress listener fails, and MinerU no longer carries the unused HTML-model path.
+
 ## v0.5.1 — 2026-12-02
 
 - Imported EPUB notes now keep their figures. Pictures referenced by the EPUB's chapters are copied into a `<note>-images` folder beside the note and the Markdown links are retargeted, so the import no longer leaves dead image references. Pandoc is used automatically when it is installed, with the built-in reader as the fallback.

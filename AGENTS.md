@@ -298,8 +298,10 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - **The user wants the portable package on the desktop**, built locally. Do not send them to GitHub
   and do not wait for CI: build on Windows, then copy the folder to
   `C:\Users\<user>\Desktop\mdeditor-v<version>-windows-x86_64\` with `mdeditor-desktop.exe`,
-  an empty `.mdeditor-portable` marker and `licenses/` (the MDEditor licence, `NOTICE.md`, and every
-  file in `third_party/licenses/`, including the generated `DEPENDENCIES.txt`).
+  `licenses/` (the MDEditor licence, `NOTICE.md`, and every file in `third_party/licenses/`,
+  including the generated `DEPENDENCIES.txt`) and **no** `.mdeditor-portable` marker: the package
+  must run on a double click and store settings in `~/.mdeditor`. Only a marker the user adds
+  themselves switches storage beside the executable.
 - When the user does ask for a release: commit, annotate `v<version>`, push `main` and the tag, watch
   the tag run for all four builds plus the release job, then rewrite the desktop copy from the
   Windows zip so what they launch is byte-identical to the published artefact.
@@ -331,5 +333,5 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - Never write scratch files into the user's home directory. Use `%TEMP%` or `build/` (gitignored),
   and `Stop-Process` any app instance you started. A cleanup call that also contains `rm -rf` in the
   same `wsl` command is rejected by the destructive-command guard; split it.
-- The user sometimes uses a different Windows account (`20448`) and a different desktop folder; the
-  portable marker and `licenses/` must travel with the exe.
+- The user sometimes uses a different Windows account (`20448`) and a different desktop folder;
+  `licenses/` must travel with the exe. Do not add the portable marker for them.

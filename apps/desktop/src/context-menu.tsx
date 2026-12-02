@@ -44,7 +44,16 @@ type Props = {
  * the editor pane's scroll containers cannot clip it. */
 export function ContextMenu({ x, y, label, items, onClose }: Props) {
   const panel = useRef<HTMLDivElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
   const [position, setPosition] = useState({ x, y });
+
+  // Focus moves into the menu so Arrow keys and Enter work, and returns to the editor on close.
+  useEffect(() => {
+    previous.current = window.document.activeElement instanceof HTMLElement
+      ? window.document.activeElement : null;
+    panel.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+    return () => previous.current?.focus();
+  }, []);
 
   useLayoutEffect(() => {
     const box = panel.current?.getBoundingClientRect();
@@ -64,6 +73,33 @@ export function ContextMenu({ x, y, label, items, onClose }: Props) {
       if (event.key === 'Escape') {
         event.preventDefault();
         onClose();
+        return;
+      }
+      if (!panel.current) return;
+      const buttons = Array.from(panel.current.querySelectorAll<HTMLButtonElement>('button:not([disabled])'))
+        .filter((button) => button.getClientRects().length > 0);
+      if (!buttons.length) return;
+      const active = window.document.activeElement as HTMLElement | null;
+      const index = active instanceof HTMLButtonElement ? buttons.indexOf(active) : -1;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = index < 0 ? 0 : (index + step + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+      } else if (event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+        buttons[event.key === 'Home' ? 0 : buttons.length - 1]?.focus();
+      } else if (event.key === 'ArrowRight' && active?.getAttribute('aria-haspopup') === 'menu') {
+        event.preventDefault();
+        if (active.getAttribute('aria-expanded') !== 'true') active.click();
+        requestAnimationFrame(() => {
+          active.parentElement?.querySelector<HTMLButtonElement>('.context-panel button:not([disabled])')?.focus();
+        });
+      } else if (event.key === 'ArrowLeft' && active?.closest('.context-panel')) {
+        event.preventDefault();
+        const trigger = active.closest('.context-panel')?.parentElement
+          ?.querySelector<HTMLButtonElement>(':scope > button');
+        trigger?.focus();
       }
     };
     window.addEventListener('pointerdown', dismiss, true);
@@ -137,7 +173,16 @@ function Row({ row, onClose }: { row: MenuRow; onClose: () => void }) {
     return <div className="context-submenu" data-open={open}
       onPointerEnter={() => !row.disabled && show()} onPointerLeave={hide}>
       <button ref={trigger} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open}
-        disabled={row.disabled} className="context-submenu-trigger">
+        disabled={row.disabled} className="context-submenu-trigger"
+        onClick={() => {
+          if (row.disabled) return;
+          if (open) {
+            setOpen(false);
+            return;
+          }
+          show();
+          requestAnimationFrame(() => panel.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus());
+        }}>
         {row.icon ? <row.icon size={15} aria-hidden="true" /> : <span className="context-icon" />}
         {row.label}<ChevronRight size={14} aria-hidden="true" className="context-arrow" />
       </button>

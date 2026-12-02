@@ -48,13 +48,11 @@ pub struct Archive {
     pub images: Vec<ArchiveImage>,
 }
 
-/// One document converted by MinerU. `html` documents (an EPUB converted to one HTML file) use the
-/// MinerU-HTML model, which returns Markdown only.
+/// One document converted by MinerU.
 pub fn extract(
     key: &str,
     name: &str,
     bytes: &[u8],
-    html: bool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Archive, ImportError> {
     if bytes.is_empty() {
@@ -80,21 +78,13 @@ pub fn extract(
         extracted_pages: 0,
         total_pages: 0,
     });
-    let model = if html { "MinerU-HTML" } else { "vlm" };
-    let body = if html {
-        json!({
-            "model_version": model,
-            "files": [{ "name": name, "data_id": "mdeditor" }],
-        })
-    } else {
-        json!({
-            "model_version": model,
-            "language": "ch",
-            "enable_formula": true,
-            "enable_table": true,
-            "files": [{ "name": name, "data_id": "mdeditor" }],
-        })
-    };
+    let body = json!({
+        "model_version": "vlm",
+        "language": "ch",
+        "enable_formula": true,
+        "enable_table": true,
+        "files": [{ "name": name, "data_id": "mdeditor" }],
+    });
     let response = client
         .post(format!("{API}/file-urls/batch"))
         .header("Authorization", format!("Bearer {key}"))
@@ -446,8 +436,8 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let mut stages = Vec::new();
-        let html = std::env::var("MINERU_HTML").is_ok();
-        let archive = extract(&key, &name, &bytes, html, &mut |progress| {
+
+        let archive = extract(&key, &name, &bytes, &mut |progress| {
             stages.push(progress.stage)
         })
         .expect("MinerU conversion");

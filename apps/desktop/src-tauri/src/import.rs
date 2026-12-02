@@ -7,6 +7,8 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 const MAX_TITLE: usize = 120;
+const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_INLINE_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,19 +86,27 @@ pub fn import(
             .and_then(|value| value.to_str())
             .unwrap_or("document")
             .to_owned();
-        mineru::extract(&key, &name, &bytes, false, progress)?
+        mineru::extract(&key, &name, &bytes, progress)?
     };
     let Archive {
         mut markdown,
         images,
     } = archive;
+    if images.iter().map(|image| image.bytes.len()).sum::<usize>() > MAX_IMAGE_BYTES {
+        return Err(ImportError::new(
+            "tooLarge",
+            "The document's pictures are too large to import",
+        ));
+    }
 
-    // An open folder is the destination; without one the note stays a draft tab.
+    // An open folder is the destination; without one the note stays a draft tab, so its pictures
+    // have to live inside the Markdown instead of a folder the note does not have yet.
     let state = app.state::<OpenWorkspace>();
     let workspace = state
         .lock()
         .map_err(|error| ImportError::new("rejected", error.to_string()))?;
     let Some(workspace) = workspace.as_ref() else {
+        markdown = inline_images(&markdown, images)?;
         return Ok(Some(ImportResult {
             title,
             markdown,
@@ -257,7 +267,17 @@ fn write_images(
         let Some(relative) = safe_relative(&image.target) else {
             continue;
         };
-        core::write_bytes(&root.join(relative), &image.bytes)?;
+        if let Err(error) = core::write_bytes(&root.join(relative), &image.bytes) {
+            // The caller removes the note; a half-written asset folder must not survive it.
+            let _ = workspace.delete_entry(
+                &folder_parts
+                    .iter()
+                    .cloned()
+                    .chain([folder.to_owned()])
+                    .collect::<Vec<_>>(),
+            );
+            return Err(error);
+        }
     }
     Ok(())
 }
@@ -300,6 +320,71 @@ fn rewrite_images(markdown: &str, folder: &str, images: &[PlacedImage]) -> Strin
     rewritten
 }
 
+/// A draft tab has no folder, so its pictures are embedded in the Markdown. The preview accepts
+/// `data:image/...` sources directly; saving the note elsewhere leaves the pictures inside it.
+fn inline_images(markdown: &str, images: Vec<ArchiveImage>) -> Result<String, ImportError> {
+    let total: usize = images.iter().map(|image| image.bytes.len()).sum();
+    if total > MAX_INLINE_IMAGE_BYTES {
+        return Err(ImportError::new(
+            "tooLarge",
+            "The pictures are too large to keep in an unsaved draft; open a folder first",
+        ));
+    }
+    let mut rewritten = markdown.to_owned();
+    for image in place_images(images) {
+        let mime = match image
+            .target
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("gif") => "image/gif",
+            Some("webp") => "image/webp",
+            Some("bmp") => "image/bmp",
+            Some("tif" | "tiff") => "image/tiff",
+            _ => "image/png",
+        };
+        let uri = format!("data:{mime};base64,{}", base64(&image.bytes));
+        let mut sources = vec![image.source.as_str(), image.base.as_str()];
+        if let Some(suffix) = image.suffix.as_deref() {
+            sources.push(suffix);
+        }
+        sources.sort_by_key(|source| std::cmp::Reverse(source.len()));
+        for source in sources {
+            rewritten = rewritten
+                .replace(&format!("]({source}"), &format!("]({uri}"))
+                .replace(&format!("src=\"{source}\""), &format!("src=\"{uri}\""))
+                .replace(&format!("src='{source}'"), &format!("src='{uri}'"));
+        }
+    }
+    Ok(rewritten)
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let a = chunk[0] as u32;
+        let b = chunk.get(1).copied().unwrap_or(0) as u32;
+        let c = chunk.get(2).copied().unwrap_or(0) as u32;
+        let value = (a << 16) | (b << 8) | c;
+        encoded.push(ALPHABET[(value >> 18) as usize & 63] as char);
+        encoded.push(ALPHABET[(value >> 12) as usize & 63] as char);
+        encoded.push(if chunk.len() > 1 {
+            ALPHABET[(value >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        encoded.push(if chunk.len() > 2 {
+            ALPHABET[value as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    encoded
+}
+
 fn title_of(path: &Path) -> String {
     let stem = path
         .file_stem()
@@ -327,7 +412,28 @@ fn title_of(path: &Path) -> String {
         cleaned.to_owned()
     };
     let title: String = title.chars().take(MAX_TITLE).collect();
+    if is_reserved_device_name(&title) {
+        return format!("{title}-import");
+    }
     title
+}
+
+/// Windows refuses to create a file or folder whose stem is a DOS device name, so an import called
+/// "CON.pdf" must not become "CON.md" (or "CON-images").
+fn is_reserved_device_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|number| number.len() == 1 && matches!(number.as_bytes()[0], b'1'..=b'9'))
 }
 
 fn unique_name(workspace: &Workspace, folder_parts: &[String], title: &str) -> String {
@@ -430,5 +536,25 @@ mod tests {
         assert!(safe_relative("C:/a.png").is_none());
         assert!(safe_relative("a\\b.png").is_none());
         assert!(safe_relative("").is_none());
+    }
+
+    #[test]
+    fn embeds_pictures_for_a_draft_note() {
+        let mut image = archive("images/a.png");
+        image.bytes = vec![0x89, b'P', b'N', b'G'];
+        let rewritten = inline_images("![](images/a.png)", vec![image]).unwrap();
+        assert_eq!(rewritten, "![](data:image/png;base64,iVBORw==)");
+        assert_eq!(base64(&[]), "");
+        assert_eq!(base64(b"a"), "YQ==");
+        assert_eq!(base64(b"ab"), "YWI=");
+        assert_eq!(base64(b"abc"), "YWJj");
+    }
+
+    #[test]
+    fn refuses_windows_device_names_for_imported_titles() {
+        assert_eq!(title_of(Path::new("CON.pdf")), "CON-import");
+        assert_eq!(title_of(Path::new("lpt1.docx")), "lpt1-import");
+        assert_eq!(title_of(Path::new("console.pdf")), "console");
+        assert_eq!(title_of(Path::new("COM10.pdf")), "COM10");
     }
 }

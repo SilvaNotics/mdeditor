@@ -339,7 +339,8 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 .menu-submenu > button { display: flex; align-items: center; gap: .45rem; width: 100%; }
 .menu-submenu-arrow { margin-inline-start: auto; color: var(--muted); }
 .menu-submenu:hover > .submenu-panel,
-.menu-submenu:focus-within > .submenu-panel { display: grid; }
+.menu-submenu:focus-within > .submenu-panel,
+.menu-submenu[data-open="true"] > .submenu-panel { display: grid; }
 .submenu-panel { display: none; position: absolute; top: -.3rem; inset-inline-start: calc(100% - 4px); width: max-content; min-width: 9rem; z-index: 20; }
 /* Overlap the parent panel by a few pixels: a visible gap between the trigger row and the flyout
    drops :hover while the pointer crosses it, which made the menu-bar Export impossible to enter. */

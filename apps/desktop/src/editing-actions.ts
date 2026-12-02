@@ -96,11 +96,14 @@ export function toggleBlock(kind: BlockKind): StateCommand {
     }
     const lines = [...affected].sort((left, right) => left - right).map((n) => state.doc.line(n));
     const remove = lines.every((line) => sameBlock(line.text.trimStart(), kind));
-    const changes = lines.map((line, index) => {
+    let counter = 0;
+    const changes = lines.map((line) => {
       const indent = /^\s*/.exec(line.text)![0].length;
       const from = line.from + indent;
       const previous = blockMark.exec(line.text.slice(indent))?.[0] ?? '';
-      return { from, to: from + previous.length, insert: remove ? '' : blockPrefix(kind, index) };
+      if (line.text.trim()) counter += 1;
+      const prefix = kind === 'numbers' ? `${Math.max(1, counter)}. ` : blockPrefix(kind, counter - 1);
+      return { from, to: from + previous.length, insert: remove ? '' : prefix };
     });
     dispatch(state.update({ changes, scrollIntoView: true, userEvent: 'input' }));
     return true;
@@ -193,11 +196,10 @@ export function insertTable(rows: number, cols: number): StateCommand {
     for (let row = 1; row < height; row += 1) lines.push(line(empty));
     const edit = state.changeByRange((range) => {
       const current = state.doc.lineAt(range.from);
-      const before = range.from === current.from && current.number > 1 && state.doc.line(current.number - 1).length
-        ? '\n\n' : range.from === current.from ? '' : '\n\n';
-      const after = range.to >= current.to && current.number < state.doc.lines && state.doc.line(current.number + 1).length
-        ? '\n\n' : '\n\n';
-      const insert = before + lines.join('\n') + after;
+      const previous = current.number > 1 ? state.doc.line(current.number - 1) : null;
+      const atStart = range.from === current.from;
+      const before = atStart ? (previous?.length ? '\n\n' : '') : '\n\n';
+      const insert = before + lines.join('\n') + '\n\n';
       const anchor = range.from + before.length + 2;
       return {
         changes: { from: range.from, to: range.to, insert },

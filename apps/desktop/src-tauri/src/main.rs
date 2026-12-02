@@ -59,6 +59,32 @@ async fn background<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+// An imported draft carries its title only in the page, so the save dialog has to receive it here.
+// It is still a file name, not a path: separators and trailing dots are stripped, and a bare name
+// gains the Markdown extension the rest of the app expects.
+fn suggested_name(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|ch| {
+            !ch.is_control() && !matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        })
+        .take(120)
+        .collect();
+    let cleaned = cleaned.trim().trim_end_matches(|ch| ch == '.' || ch == ' ');
+    if cleaned.is_empty() {
+        return None;
+    }
+    let cleaned = if cleaned.rsplit_once('.').is_some_and(|(stem, extension)| {
+        !stem.is_empty() && !extension.is_empty() && extension.len() <= 16
+    }) {
+        cleaned.to_owned()
+    } else {
+        format!("{cleaned}.md")
+    };
+    Some(cleaned)
+}
+
 #[tauri::command]
 async fn open_startup_file(app: AppHandle) -> Result<Option<OpenedFile>, String> {
     let path = app
@@ -177,6 +203,7 @@ async fn save_document(
     id: Option<u32>,
     text: String,
     save_as: bool,
+    suggested: Option<String>,
 ) -> Result<Option<FileInfo>, String> {
     background(move || {
         let files = app.state::<OpenDocuments>();
@@ -200,7 +227,9 @@ async fn save_document(
             .as_deref()
             .and_then(|path| path.file_name())
             .and_then(|name| name.to_str())
-            .unwrap_or("Untitled.md");
+            .map(str::to_owned)
+            .or_else(|| suggested.and_then(|name| suggested_name(&name)))
+            .unwrap_or_else(|| "Untitled.md".to_owned());
         let mut dialog = app
             .dialog()
             .file()

@@ -16,7 +16,6 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'apps' / 'desktop' / 'src-tauri'
 MAX_BYTES = 20_000_000
-PORTABLE_MARKER = ".mdeditor-portable"
 INSTALLERS = {
     'darwin': ('dmg', '*.dmg'),
     'linux': ('deb', '*.deb'),
@@ -47,8 +46,6 @@ def package(include_installer: bool):
         installer, = matches
 
     with TemporaryDirectory(dir=output) as staging:
-        marker = Path(staging) / PORTABLE_MARKER
-        marker.touch()
         if system == 'darwin':
             bundle = target / 'bundle' / 'macos' / f"{config['productName']}.app"
             if not (bundle / 'Contents' / 'Resources' / 'licenses' / notices.name).is_file():
@@ -57,13 +54,11 @@ def package(include_installer: bool):
             portable = Path(staging) / name
             portable.mkdir()
             subprocess.run(['ditto', bundle, portable / bundle.name], check=True)
-            marker.replace(portable / marker.name)
             subprocess.run(['ditto', '-c', '-k', '--keepParent', portable, archive], check=True)
         elif system in ('windows', 'linux'):
             executable = config['mainBinaryName'] + ('.exe' if system == 'windows' else '')
             files = [
                 (target / executable, executable),
-                (marker, marker.name),
                 (ROOT / 'LICENSE.md', 'licenses/MDEditor-LICENSE.md'),
             ]
             notice = ROOT / 'NOTICE.md'

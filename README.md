@@ -23,9 +23,11 @@ Choose a package for your system from the [GitHub releases](https://github.com/S
   the installer can download it. GitHub builds have no Authenticode signature, so SmartScreen may
   warn.
 
-For a portable build, extract the whole archive into a writable folder, including the hidden
-`.mdeditor-portable` marker. Launch `mdeditor-desktop` on Linux, `MDEditor.app` on macOS, or
-`mdeditor-desktop.exe` on Windows. Keep the marker beside the app to store settings in that folder.
+For a portable build, extract the whole archive into a writable folder and launch it. No extra file is
+needed: settings live in your home directory (`~/.mdeditor`). If you want settings beside the
+executable instead, create an empty `.mdeditor-portable` file next to it; the folder must be
+writable. Launch `mdeditor-desktop` on Linux, `MDEditor.app` on macOS, or `mdeditor-desktop.exe` on
+Windows.
 
 ## Features
 
@@ -136,8 +138,8 @@ this is the only editor menu.
 the note's Markdown; the PDF is printed from the reading view, so it keeps the theme and Chinese
 text. Local images are embedded and remote images are skipped, with a count in the notice. Exporting
 an unsaved draft is allowed; it is exported under its tab name. Windows prints straight to a chosen
-file through WebView2; macOS and Linux open the system print dialog, where **Save as PDF** produces
-the file.
+file through WebView2. macOS and Linux build the PDF with the same document renderer, so no print
+dialog is needed.
 
 **File → Import** accepts PDF, Word, and EPUB. PDF and Word go through the [MinerU](https://mineru.net)
 online API: enter a token from your MinerU account in **Settings → Import**, enable it, then pick a
@@ -146,8 +148,9 @@ document pane. EPUB is converted locally and never leaves the machine; when [Pan
 is on `PATH` it is used for the conversion (better footnotes, nested tables, and media), and the built-in
 converter takes over when Pandoc is missing or fails. The note is created in the
 folder selected in the file tree (the focused row's folder, else the active note's folder, else the
-top level); with no folder open it becomes an untitled draft tab that you save yourself. The token is
-stored in plain text in `settings.json`.
+top level); with no folder open it becomes a draft tab that you save yourself, and its pictures are
+embedded in the draft (up to 24 MB) so they survive until you choose a folder. The token is stored in
+plain text in `settings.json`, readable only by your user account on macOS and Linux.
 
 ## Keyboard shortcuts
 
@@ -218,8 +221,8 @@ The interface is available in English, Simplified Chinese, Japanese, French, Ger
 themes include Daylight, Paper, Midnight, Evergreen, and an option to follow the system.
 
 Settings are shared across folders: the app initialises `~/.mdeditor/settings.json` and
-`~/.mdeditor/themes/` on first launch. With the `.mdeditor-portable` marker present it creates
-`.mdeditor/` beside the executable or app bundle, which must be writable.
+`~/.mdeditor/themes/` on first launch. If the `.mdeditor-portable` marker is present it creates
+`.mdeditor/` beside the executable or app bundle instead, which must be writable.
 
 Put a theme in the theme directory shown in Settings and select **Reload themes**. Two formats are
 supported:

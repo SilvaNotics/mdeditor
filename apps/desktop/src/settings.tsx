@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Eye, EyeOff, ExternalLink, KeyRound, Palette, RotateCw, X } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -23,6 +23,11 @@ interface SettingsPayload extends Omit<Settings, 'language'> {
 
 export function useSettings() {
   const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false });
+  // Saving sends the whole settings object, so consecutive edits must build on the latest one and
+  // reach the backend in order; otherwise a blur-saved key is overwritten by a stale theme change.
+  const latest = useRef(preferences);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  latest.current = preferences;
   const [custom, setCustom] = useState<Theme[]>([]);
   const [obsidian, setObsidian] = useState<ObsidianTheme[]>([]);
   const [directory, setDirectory] = useState('');
@@ -47,12 +52,14 @@ export function useSettings() {
     setDirectory(settings.directory);
     setCustom(themes);
     setObsidian(settings.obsidian);
-    setPreferences({
+    const next = {
       theme: available ? settings.theme : 'system',
       language,
       mineruKey: settings.mineruKey ?? '',
       mineruEnabled: Boolean(settings.mineruEnabled),
-    });
+    };
+    latest.current = next;
+    setPreferences(next);
     setErrors(issues);
   }
 
@@ -110,14 +117,22 @@ export function useSettings() {
   }, [preferences.theme, theme, imported, nativeTheme, systemDark]);
 
   async function update(change: Partial<Settings>) {
-    const next = { ...preferences, ...change };
+    const next = { ...latest.current, ...change };
+    latest.current = next;
+    setPreferences(next);
     setBusy(true);
-    try {
-      await invoke('save_settings', next);
-      setPreferences(next);
-    } catch (error) {
-      setErrors((previous) => [...previous, String(error)]);
-    } finally { setBusy(false); }
+    const task = queue.current.then(async () => {
+      try {
+        await invoke('save_settings', next);
+      } catch (error) {
+        setErrors((previous) => [...previous, String(error)]);
+        if (latest.current === next) await refresh();
+      }
+    });
+    queue.current = task;
+    try { await task; } finally {
+      if (queue.current === task) setBusy(false);
+    }
   }
 
   return { preferences, custom, obsidian, directory, errors, busy, update, refresh, themeEpoch };
