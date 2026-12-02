@@ -7,7 +7,7 @@ import { FileTree, type Folder, type MutationResult } from './workspace';
 const api = vi.hoisted(() => ({
   invoke: vi.fn((command: string): Promise<unknown> => {
     if (command === 'workspace_rename' || command === 'workspace_delete' || command === 'workspace_move') {
-      return Promise.resolve({ affectedTab: null, closedIds: [] } satisfies MutationResult);
+      return Promise.resolve({ affectedTabs: [], closedIds: [] } satisfies MutationResult);
     }
     return Promise.resolve(command === 'workspace_create_file' ? '/notes/new.md' : null);
   }),
@@ -152,4 +152,60 @@ test('an empty name is not sent to the bridge', async () => {
   await settle();
 
   expect(api.invoke).not.toHaveBeenCalled();
+});
+
+test('a folder owns the drop target for the rows inside it', async () => {
+  const host = mount(tree({ expanded: new Set(['sub']) }));
+  await settle();
+  // Without this attribute on the nested list, a drop on `sub/a.md` would climb to the root's
+  // `.tree-scroll` target and move the file to the top level.
+  expect(host.querySelector('ul.tree-list[data-drop-parts=\'["sub"]\']')).toBeTruthy();
+});
+
+test('renaming a folder keeps its folder kind and does not append an extension', async () => {
+  const host = mount(tree());
+  act(() => {
+    row(host, 'sub').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }));
+  });
+  const rename = [...host.querySelectorAll<HTMLButtonElement>('.context-menu button')]
+    .find((button) => button.textContent === 'Rename');
+  act(() => rename!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  type(input!, 'renamed');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_rename', { parts: ['sub'], newName: 'renamed' });
+});
+
+test('a renamed file keeps a Markdown extension', async () => {
+  const host = mount(tree());
+  act(() => {
+    row(host, 'a.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }));
+  });
+  const rename = [...host.querySelectorAll<HTMLButtonElement>('.context-menu button')]
+    .find((button) => button.textContent === 'Rename');
+  act(() => rename!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  type(input!, 'renamed');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_rename', { parts: ['a.md'], newName: 'renamed.md' });
+});
+
+test('a new file gets the default Markdown extension when the name has none', async () => {
+  const host = mount(tree());
+  act(() => { row(host, 'sub').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const add = host.querySelector<HTMLButtonElement>('button[title="New file"]');
+  act(() => add!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  type(input!, 'notes');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_create_file', { folderParts: ['sub'], name: 'notes.md' });
 });

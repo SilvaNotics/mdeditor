@@ -341,10 +341,11 @@ async fn save_session(app: AppHandle, state: String) -> Result<(), String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MutationResult {
-    /// Updated FileInfo for a tab whose path changed, if any.
-    affected_tab: Option<FileInfo>,
+    /// Updated FileInfo for every tab whose path changed. A folder rename or move can affect many
+    /// tabs at once, not just the entry that was dragged.
+    affected_tabs: Vec<FileInfo>,
     /// Tab IDs that were closed because their file was deleted or the folder containing
-    /// them was deleted/moved.
+    /// them was deleted.
     closed_ids: Vec<u32>,
 }
 
@@ -399,13 +400,13 @@ async fn workspace_rename(
             .as_ref()
             .ok_or("No workspace folder")?
             .rename_entry(&parts, &new_name)?;
-        let affected_tab = app
+        let affected_tabs = app
             .state::<OpenDocuments>()
             .lock()
             .map_err(|e| e.to_string())?
-            .rename_path(&old_path, &new_path);
+            .rename_paths(&old_path, &new_path);
         Ok(MutationResult {
-            affected_tab,
+            affected_tabs,
             closed_ids: vec![],
         })
     })
@@ -436,7 +437,7 @@ async fn workspace_delete(app: AppHandle, parts: Vec<String>) -> Result<Mutation
                 .collect()
         };
         Ok(MutationResult {
-            affected_tab: None,
+            affected_tabs: vec![],
             closed_ids,
         })
     })
@@ -457,13 +458,13 @@ async fn workspace_move(
             .as_ref()
             .ok_or("No workspace folder")?
             .move_entry(&from_parts, &to_folder_parts)?;
-        let affected_tab = app
+        let affected_tabs = app
             .state::<OpenDocuments>()
             .lock()
             .map_err(|e| e.to_string())?
-            .rename_path(&old_path, &new_path);
+            .rename_paths(&old_path, &new_path);
         Ok(MutationResult {
-            affected_tab,
+            affected_tabs,
             closed_ids: vec![],
         })
     })
@@ -639,26 +640,37 @@ fn main() {
         .expect("failed to build MDEditor");
     app.run(|app, event| {
         // macOS delivers documents to a running application as an "open document" event; Windows
-        // and Linux reach the same page through the single-instance callback above.
+        // and Linux reach the same page through the single-instance callback above. Reopen fires
+        // when the user clicks the Dock icon after the window was hidden by Close.
         #[cfg(target_os = "macos")]
-        if let tauri::RunEvent::Opened { urls } = event {
-            let app = app.clone();
-            std::thread::spawn(move || {
-                for url in urls {
-                    let Ok(path) = url.to_file_path() else {
-                        continue;
-                    };
-                    let opened = app
-                        .state::<OpenDocuments>()
-                        .lock()
-                        .ok()
-                        .and_then(|mut files| files.open(&path).ok());
-                    if let Some(opened) = opened {
-                        app.state::<PendingFiles>().queue(opened.clone());
-                        let _ = app.emit("open-file", opened);
+        match event {
+            tauri::RunEvent::Opened { urls } => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    for url in urls {
+                        let Ok(path) = url.to_file_path() else {
+                            continue;
+                        };
+                        let opened = app
+                            .state::<OpenDocuments>()
+                            .lock()
+                            .ok()
+                            .and_then(|mut files| files.open(&path).ok());
+                        if let Some(opened) = opened {
+                            app.state::<PendingFiles>().queue(opened.clone());
+                            let _ = app.emit("open-file", opened);
+                        }
                     }
+                });
+            }
+            tauri::RunEvent::Reopen { .. } => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
                 }
-            });
+            }
+            _ => {}
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (app, event);
@@ -674,13 +686,14 @@ mod tests {
         // The page reads `result.closedIds`; a snake_case field arrives as undefined and the tree
         // throws on `.length`, so the wire names are part of the contract.
         let value = serde_json::to_value(MutationResult {
-            affected_tab: None,
+            affected_tabs: vec![],
             closed_ids: vec![7],
         })
         .unwrap();
         assert_eq!(value["closedIds"][0], 7);
         assert!(value.get("closed_ids").is_none());
-        assert!(value.get("affectedTab").is_some());
+        assert!(value.get("affectedTabs").is_some());
+        assert!(value.get("affected_tab").is_none());
     }
 
     #[test]

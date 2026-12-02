@@ -31,7 +31,7 @@ import { previewSlot } from './tabs';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
-type Action = 'new' | 'open' | 'folder' | 'closeFolder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'quit';
+type Action = 'new' | 'open' | 'folder' | 'closeFolder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'closeWindow' | 'quit';
 
 type Mode = 'live' | 'source' | 'reading';
 const modes = { live: PenLine, source: CodeXml, reading: BookOpen } as const;
@@ -297,6 +297,13 @@ function App({ settings }: { settings: SettingsState }) {
     return tab.autosave.run(() => tab.write(choice === 'saveAs'));
   }
 
+  /** Save every dirty tab (asking as needed) and record the session before a window action. */
+  async function saveBeforeLeaving() {
+    for (const item of tabs) if (!(await canLeave(item))) return false;
+    await persistSession();
+    return true;
+  }
+
   function openTab(opened?: OpenedFile, preview = true) {
     const existing = opened && tabs.find((tab) => tab.file?.id === opened.file.id);
     if (existing) {
@@ -330,10 +337,11 @@ function App({ settings }: { settings: SettingsState }) {
   // deleted file keeps its text as an untitled draft, so unsaved edits are never lost silently.
   function applyMutation(result: MutationResult) {
     let changed = false;
-    if (result.affectedTab) {
-      const tab = tabs.find((item) => item.file?.id === result.affectedTab!.id);
+    // A folder rename or move can rebase several tabs at once, not just the row that was dragged.
+    for (const file of result.affectedTabs) {
+      const tab = tabs.find((item) => item.file?.id === file.id);
       if (tab) {
-        tab.file = result.affectedTab;
+        tab.file = file;
         changed = true;
       }
     }
@@ -362,7 +370,8 @@ function App({ settings }: { settings: SettingsState }) {
     if (changed) redraw();
   }
 
-  async function perform(action: Action | string[], tab = active, preview = true) {    if (busy.current) return;
+  async function perform(action: Action | string[], tab = active, preview = true) {
+    if (busy.current) return;
     busy.current = true;
     setWorking(true);
     setFileError('');
@@ -401,11 +410,14 @@ function App({ settings }: { settings: SettingsState }) {
         }
         setTabs(next);
         if (tab === active) setActive(next[Math.min(tabs.indexOf(tab), next.length - 1)]!);
+      } else if (action === 'closeWindow') {
+        if (!(await saveBeforeLeaving())) return;
+        // Closing the last window on macOS hides the app instead of quitting it; the Dock icon
+        // reopens it, and Quit in the application menu still ends the process.
+        if (nativeChrome) await getCurrentWindow().hide();
+        else await getCurrentWindow().destroy();
       } else if (action === 'quit') {
-        for (const item of tabs) if (!(await canLeave(item))) return;
-        // The last state has to be on disk before the window goes away.
-        await persistSession();
-        // Closing the last window leaves the app running on macOS, so quitting ends the process.
+        if (!(await saveBeforeLeaving())) return;
         if (nativeChrome) await exit(0);
         else await getCurrentWindow().destroy();
       }
@@ -631,6 +643,7 @@ function App({ settings }: { settings: SettingsState }) {
       { id: 'open', text: `${text('openFile')}…`, accelerator: 'CmdOrCtrl+O', action: () => performRef.current('open') },
       { id: 'folder', text: `${text('openFolder')}…`, accelerator: 'CmdOrCtrl+Shift+O', action: () => performRef.current('folder') },
       { id: 'closeFolder', text: text('closeFolder'), enabled: folder !== null, action: () => performRef.current('closeFolder') },
+      { id: 'closeTab', text: text('closeTab', { name: localName(active) }), accelerator: 'CmdOrCtrl+W', action: () => performRef.current('closeTab') },
       { item: 'Separator' },
       { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', action: () => performRef.current('save') },
       { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
@@ -658,7 +671,8 @@ function App({ settings }: { settings: SettingsState }) {
         { id: 'quit', text: text('quit'), accelerator: 'CmdOrCtrl+Q', action: () => void performRef.current('quit') }] },
       { text: text('fileMenu'), items: file },
       { text: text('editMenu'), items: edit },
-      { text: 'Window', items: [{ item: 'Minimize' }, { item: 'Maximize' }, { item: 'Separator' }, { item: 'CloseWindow' }] },
+      { text: 'Window', items: [{ item: 'Minimize' }, { item: 'Maximize' }, { item: 'Separator' },
+        { id: 'closeWindow', text: text('close'), accelerator: 'CmdOrCtrl+Shift+W', action: () => performRef.current('closeWindow') }] },
     ];
     void setAppMenu(items).then(() => {
       if (!disposed) setNativeMenu(true);
@@ -666,7 +680,7 @@ function App({ settings }: { settings: SettingsState }) {
       if (!disposed) setNativeMenu(false);
     });
     return () => { disposed = true; };
-  }, [language, folder, reading]);
+  }, [language, folder, reading, active]);
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open) return;
@@ -688,7 +702,7 @@ function App({ settings }: { settings: SettingsState }) {
     let unlisten: (() => void) | undefined;
     getCurrentWindow().onCloseRequested((event) => {
       event.preventDefault();
-      void performRef.current('quit');
+      void performRef.current('closeWindow');
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;

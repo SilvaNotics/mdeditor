@@ -3,31 +3,31 @@
 Lessons from working on this repository. Every item is a mistake that was actually made here — treat
 them as rules, not suggestions.
 
-## Delivery bar
+## Delivery rules
 
 1. **Never report work you did not do.** Before writing a summary, run and read the output of
-   `git status --short`, `git diff`, `npx vitest run`, `npx tsc --noEmit`, `npm run build`. One round
-   in this repo shipped a detailed description of changes that had never been written —
+   `git status --short`, `git diff`, `npx vitest run`, `npx tsc --noEmit`, and `npm run build`. One
+   round in this repo shipped a detailed description of changes that had never been written —
    `git status` was clean. That is fabrication and it is not acceptable.
 2. **Green tests do not mean the app works.** The release where all 59 frontend tests passed had a
-   completely unstyled editor, a dead Source mode and imported themes that did nothing. Anything
+   completely unstyled editor, a dead Source mode, and imported themes that did nothing. Anything
    about how the interface *looks or moves* needs a real DOM measurement (see "Verify on the real
    surface").
-3. **Measure before changing code.** The most expensive detour in this repo came from guessing —
-   guessing `dvh`, guessing the window height, guessing the WebView viewport — and two consecutive
-   releases were fixed in the wrong place. If something can be measured, do not speculate.
+3. **Measure before changing code.** The most expensive detour here came from guessing — guessing
+   `dvh`, the window height, the WebView viewport — and two consecutive releases were fixed in the
+   wrong place. If something can be measured, do not speculate.
 4. **One complaint, one root cause.** Several rounds fixed symptoms in three different places before
    finding the real cause. Reproduce first, name the mechanism, then change the smallest thing that
    removes it.
 
-## Build, test and verify
+## Build and test
 
 - Node, npm and cargo are set up through the `wsl` tool:
   `export PATH="$HOME/.local/share/fnm:$PATH"; eval "$(fnm env --shell bash)"` for Node, and
   `export PATH="$HOME/.cargo/bin:$PATH"` for cargo. From WSL, invoke Windows with
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <path>`.
-- Front-end checks, run in `apps/desktop`: `npx tsc --noEmit`, `npx vitest run`, `npm run build`.
-  C changes: `ctest --test-dir build --output-on-failure`. Rust changes: `cargo fmt --all -- --check`
+- Front end, run in `apps/desktop`: `npx tsc --noEmit`, `npx vitest run`, `npm run build`.
+- C changes: `ctest --test-dir build --output-on-failure`. Rust changes: `cargo fmt --all -- --check`
   and `cargo test` in `apps/desktop/src-tauri`.
 - **Windows exe**: the front end must already be built by WSL (`npm run build`); no Node is needed on
   Windows. Copy the tree to a local disk (a UNC working directory makes cargo crawl), then run from a
@@ -188,7 +188,9 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - Known limitations, not bugs to fix: relative and anchor links do not navigate; tables and fenced
   code nested inside quotes or lists still render as source in Live preview.
 
-## Opening files, and a single instance
+## Files, folders and sessions
+
+### Opening files, and a single instance
 
 - Windows and Linux deliver a file in `argv`; macOS delivers it as a system open event (and never
   puts it in `argv`). `mdeditor_open_argument` in `src/files.c` is the one place that decides which
@@ -206,14 +208,17 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
   single click in the sidebar silently replaces the note the user asked to open.
 
-## The file tree and workspace operations
+### The file tree and workspace operations
 
 - File creation, deletion, renaming and copying live in the C core (`src/files.c`), next to the
   document I/O: `mdeditor_create_directory`, `mdeditor_remove`, `mdeditor_rename`,
   `mdeditor_copy_file`. Rust resolves and validates the path, then calls them. Do not add a
   `std::fs` write path in the bridge — the same-name-refused, no-symlink rules must hold everywhere.
 - Every one of them refuses an existing destination instead of replacing it (`MoveFileExW` with no
-  flags; `lstat` before `rename(2)` on POSIX, which would otherwise replace silently).
+  flags; `renameat2(..., RENAME_NOREPLACE)` on Linux and `renamex_np(..., RENAME_EXCL)` on macOS,
+  with the old `lstat` + `rename(2)` pair only as a fallback). The fallback is racy: a file created
+  between the check and the rename is replaced, so do not use it on a platform that has an
+  atomic no-replace rename.
 - `src/files.c` has two branches and a Linux build only compiles one of them. A `char *` passed to a
   `wchar_t *` helper is a **warning** in C, so the Windows library built fine while every delete
   failed at runtime with "File operation failed". `CMakeLists.txt` now makes that diagnostic fatal
@@ -224,24 +229,44 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   `unlink`, Windows checks `FILE_ATTRIBUTE_REPARSE_POINT`. Following it would delete a directory the
   user never selected.
 - New names go through `validate_name` in `documents.rs` (one `Component::Normal`, so `..`, `/` and
-  `\` are refused). `Workspace::resolve` keeps its own guard against `..` and symlinks.
-- A mutation returns `MutationResult { affected_tab, closed_ids }` (`#[serde(rename_all =
-  "camelCase")]`, because Tauri does not rename return values). The page follows an `affectedTab`'s
-  new path, closes saved tabs for deleted files, and turns a *dirty* tab for a deleted file into an
-  untitled draft rather than discarding its text.
+  `\` are refused; Windows-forbidden `< > : " | ? *` are refused too, and a colon would otherwise
+  create an alternate data stream). A file must keep a Markdown extension through create and rename,
+  or the tree hides it and `open_workspace_document` refuses it; the page appends `.md` to a bare
+  new-file name. `Workspace::resolve` keeps its own guard against `..` and symlinks.
+- A mutation returns `MutationResult { affected_tabs, closed_ids }` (`#[serde(rename_all =
+  "camelCase")]`, because Tauri does not rename return values). `affectedTabs` is a list, not one
+  tab: renaming or moving a folder rebases every open tab under it with `Documents::rename_paths`
+  (prefix rewrite). The page follows each new path, closes saved tabs for deleted files, and turns a
+  *dirty* tab for a deleted file into an untitled draft rather than discarding its text.
 - Dropping files from the system file manager goes through `getCurrentWindow().onDragDropEvent`.
   Tauri intercepts the OS drag with native handling, so the page never receives HTML5 drop events
   for external files; the payload's `position` is in **physical** pixels, so divide by
-  `devicePixelRatio` and hit-test `[data-drop-parts]` inside `.tree-scroll`. A private in-page drag
+  `devicePixelRatio` and hit-test `[data-drop-parts]` inside `.tree-scroll`. Every directory's
+  `<ul>` carries its own `data-drop-parts`; without that, `closest()` from a file row or blank space
+  in a subfolder climbs to the root and moves the file to the top level. A private in-page drag
   (`application/x-mdeditor-parts`) is unaffected by that interception and carries the move.
 - Dragging a row out sets `text/uri-list` with a `file:` address, which Linux and macOS copy. WebView2
   exposes no file drag to Explorer, so Windows relies on **Show in file manager**
-  (`reveal_in_folder`: `explorer /select,`, `open -R`, `xdg-open` on the parent).
+  (`reveal_in_folder`: `explorer /select,`, `open -R`, `xdg-open` on the parent). The drag plugin's
+  `onEvent` Channel reports `Cancel`; clear `dragOut` then, or a cancelled gesture makes the next
+  external drag of that same path look like an internal move.
 - The sidebar header buttons act on the branch whose row was last clicked (`selected`), else the
   active note's folder, else the root. Inline naming keeps the extension selected, commits on Enter
-  and on blur (guarded so it runs once), and cancels on Escape.
+  and on blur (guarded so it runs once), and cancels on Escape. A file name with no extension gains
+  `.md`; a rename carries the real `directory` flag (not always false), and a rename/move rebases
+  `selected` so the header does not keep acting on the old path.
+- `copy_into` stages every source under a hidden `.mdeditor-copy-*.tmp` name and only renames the
+  batch into place after all copies succeeded, so a failed or duplicate-basename drop leaves nothing
+  behind. The Windows copy loop must check `ReadFile`'s return value: treating `!= 0` as the only
+  error test leaves a truncated file behind and reports success.
+- On macOS, closing the window is not quitting: `onCloseRequested` maps to `closeWindow`, which
+  saves and hides the webview; `RunEvent::Reopen` shows it again, and Cmd+Q / the application menu's
+  Quit ends the process. The File menu owns Cmd+W for closing a tab; the Window menu's close command
+  is Cmd+Shift+W. `bundle.fileAssociations` registers md/markdown/mdown/txt in the Windows installer
+  and the macOS bundle (Open With and double-click); Linux launchers vary, and CI does not sign or
+  notarise the macOS build.
 
-## Session restore
+### Session restore
 
 - The last state lives in `session.json` next to `settings.json` (`~/.mdeditor/` or the portable
   `.mdeditor/`), never inside the settings file. The C core enforces a 64 KiB bound, UTF-8 and an

@@ -23,6 +23,15 @@ fn validate_name(name: &str) -> Result<(), String> {
         if name.ends_with('.') || name.ends_with(' ') {
             return Err("A name cannot end with a dot or a space".into());
         }
+        // These are path syntax on Windows. A colon is especially dangerous: `foo:bar` is a
+        // Component::Normal that CreateFileW turns into an alternate data stream on `foo`, so the
+        // entry the page thinks it created is invisible in Explorer and in the tree.
+        if name
+            .chars()
+            .any(|character| matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        {
+            return Err("A name cannot contain < > : \" | ? or *".into());
+        }
         const RESERVED: [&str; 22] = [
             "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
             "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -175,6 +184,9 @@ impl Workspace {
     /// Create an empty Markdown file inside the given subfolder.
     pub fn create_file(&self, folder_parts: &[String], name: &str) -> Result<PathBuf, String> {
         validate_name(name)?;
+        if !is_markdown(Path::new(name)) {
+            return Err("A Markdown file name must end in .md, .markdown, .mdown or .txt".into());
+        }
         let dir = self.resolve(folder_parts)?;
         let path = dir.join(name);
         // O_EXCL/CREATE_NEW inside the C core: a file that appeared since the page checked is
@@ -207,6 +219,11 @@ impl Workspace {
             return Err("Cannot rename the workspace root".into());
         }
         let old_path = self.resolve(parts)?;
+        // A folder may have any valid name. A file has to stay openable by the tree, so it cannot
+        // lose its Markdown extension in a rename.
+        if !old_path.is_dir() && !is_markdown(Path::new(new_name)) {
+            return Err("A Markdown file name must end in .md, .markdown, .mdown or .txt".into());
+        }
         let parent = fs::canonicalize(old_path.parent().ok_or("No parent directory")?)
             .map_err(|e| e.to_string())?;
         let new_path = parent.join(new_name);
@@ -267,7 +284,8 @@ impl Workspace {
     }
 
     /// Copy external files (by absolute path) into the given workspace subfolder. Every source is
-    /// checked before anything is copied, so a drop either lands whole or not at all.
+    /// checked before anything is copied; the copies are staged under hidden names and only renamed
+    /// into place after all of them succeeded, so a failure does not leave a partial drop behind.
     pub fn copy_into(&self, sources: &[String], folder_parts: &[String]) -> Result<(), String> {
         let dir = self.resolve(folder_parts)?;
         let mut copies: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(sources.len());
@@ -294,10 +312,54 @@ impl Workspace {
             }
             copies.push((source, dest));
         }
-        for (source, dest) in copies {
-            core::copy_file(&source, &dest)?;
+        let mut staged: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(copies.len());
+        let mut finalized: Vec<PathBuf> = Vec::with_capacity(copies.len());
+        let result = (|| -> Result<(), String> {
+            for (index, (source, dest)) in copies.iter().enumerate() {
+                let mut temporary = None;
+                for attempt in 0..32 {
+                    let candidate = dir.join(format!(
+                        ".mdeditor-copy-{}-{}-{}.tmp",
+                        std::process::id(),
+                        index,
+                        attempt
+                    ));
+                    if candidate.exists() {
+                        continue;
+                    }
+                    match core::copy_file(source, &candidate) {
+                        Ok(()) => {
+                            temporary = Some(candidate);
+                            break;
+                        }
+                        // A name that appeared between the check and the copy is retried; any
+                        // other failure is real and must not be hidden by another attempt.
+                        Err(error) => {
+                            if candidate.exists() {
+                                continue;
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                let temporary = temporary.ok_or("Could not allocate a temporary copy name")?;
+                staged.push((temporary, dest.clone()));
+            }
+            for (temporary, dest) in &staged {
+                core::rename(temporary, dest)?;
+                finalized.push(dest.clone());
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            for (temporary, _) in &staged {
+                let _ = core::remove(temporary);
+            }
+            for dest in &finalized {
+                let _ = core::remove(dest);
+            }
         }
-        Ok(())
+        result
     }
 }
 
@@ -395,16 +457,33 @@ impl Documents {
         self.files.remove(&id);
     }
 
-    /// Update the tracked path for a document that was renamed or moved on disk.
-    /// Returns the updated `FileInfo` if any open document was affected.
-    pub fn rename_path(&mut self, old_path: &Path, new_path: &Path) -> Option<FileInfo> {
-        for (&id, document) in &mut self.files {
-            if document.path == old_path {
-                document.path = new_path.to_owned();
-                return Some(document.info(id));
-            }
+    /// Update every tracked document whose path is under an entry that was renamed or moved on disk.
+    /// Returns the updated `FileInfo`s, one per affected tab.
+    pub fn rename_paths(&mut self, old_path: &Path, new_path: &Path) -> Vec<FileInfo> {
+        let mut ids: Vec<u32> = self
+            .files
+            .iter()
+            .filter(|(_, document)| document.path.starts_with(old_path))
+            .map(|(&id, _)| id)
+            .collect();
+        // HashMap iteration is not stable; keep the result deterministic for tests and diagnostics.
+        ids.sort_unstable();
+        let mut changed = Vec::with_capacity(ids.len());
+        for id in ids {
+            let Some(document) = self.files.get_mut(&id) else {
+                continue;
+            };
+            let Ok(suffix) = document.path.strip_prefix(old_path) else {
+                continue;
+            };
+            document.path = if suffix.as_os_str().is_empty() {
+                new_path.to_owned()
+            } else {
+                new_path.join(suffix)
+            };
+            changed.push(document.info(id));
         }
-        None
+        changed
     }
 
     /// Close the document at `path` and return its id, if it was open.
@@ -585,6 +664,7 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "");
         assert!(workspace.create_file(&[], "a.md").is_err());
         assert!(workspace.create_file(&[], "../escape.md").is_err());
+        assert!(workspace.create_file(&[], "notes").is_err());
         workspace.create_folder(&[], "sub").unwrap();
         assert!(root.join("sub").is_dir());
 
@@ -593,6 +673,7 @@ mod tests {
         assert!(new.ends_with("b.md"));
         assert!(!root.join("a.md").exists());
         assert!(root.join("b.md").exists());
+        assert!(workspace.rename_entry(&["b.md".into()], "b").is_err());
 
         let (_, moved) = workspace
             .move_entry(&["b.md".into()], &["sub".into()])
@@ -617,6 +698,72 @@ mod tests {
         assert!(is_dir);
         assert!(!root.join("sub").exists());
         assert!(workspace.delete_entry(&[]).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn folder_rename_and_move_follow_open_tabs() {
+        let root = std::env::temp_dir().join(format!("mdeditor-tabs-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub/deep")).unwrap();
+        fs::write(root.join("sub/note.md"), "one").unwrap();
+        fs::write(root.join("sub/deep/other.md"), "two").unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+        let mut documents = Documents::default();
+        let first = documents.open(&root.join("sub/note.md")).unwrap().file.id;
+        let second = documents
+            .open(&root.join("sub/deep/other.md"))
+            .unwrap()
+            .file
+            .id;
+
+        let (old, new) = workspace.rename_entry(&["sub".into()], "renamed").unwrap();
+        let changed = documents.rename_paths(&old, &new);
+        assert_eq!(changed.len(), 2);
+        assert!(documents.path(first).unwrap().ends_with("renamed/note.md"));
+        assert!(documents
+            .path(second)
+            .unwrap()
+            .ends_with("renamed/deep/other.md"));
+
+        workspace.create_folder(&[], "dest").unwrap();
+        let (old, new) = workspace
+            .move_entry(&["renamed".into()], &["dest".into()])
+            .unwrap();
+        let changed = documents.rename_paths(&old, &new);
+        assert_eq!(changed.len(), 2);
+        assert!(documents
+            .path(first)
+            .unwrap()
+            .ends_with("dest/renamed/note.md"));
+        assert!(documents
+            .path(second)
+            .unwrap()
+            .ends_with("dest/renamed/deep/other.md"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_into_rolls_back_when_two_sources_share_a_name() {
+        let root =
+            std::env::temp_dir().join(format!("mdeditor-copy-rollback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("one")).unwrap();
+        fs::create_dir_all(root.join("two")).unwrap();
+        fs::write(root.join("one/dup.md"), "1").unwrap();
+        fs::write(root.join("two/dup.md"), "2").unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+
+        let result = workspace.copy_into(
+            &[
+                root.join("one/dup.md").to_string_lossy().into_owned(),
+                root.join("two/dup.md").to_string_lossy().into_owned(),
+            ],
+            &[],
+        );
+        assert!(result.is_err());
+        assert!(!root.join("dup.md").exists());
         fs::remove_dir_all(root).unwrap();
     }
 

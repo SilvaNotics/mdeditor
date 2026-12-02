@@ -1,5 +1,14 @@
 #ifndef _WIN32
+#if defined(__linux__)
+// renameat2 and RENAME_NOREPLACE are GNU extensions.
+#define _GNU_SOURCE
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
+#if defined(__APPLE__)
+// renamex_np and RENAME_EXCL are Darwin extensions.
+#define _DARWIN_C_SOURCE
+#endif
 #endif
 #include "internal.h"
 
@@ -220,7 +229,8 @@ static int copy_file(const char *from, const char *to)
     int status = MDEDITOR_IO;
     if (wide_from && wide_to) {
         HANDLE source = CreateFileW(wide_from, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
-                                    FILE_ATTRIBUTE_NORMAL, NULL);        if (source != INVALID_HANDLE_VALUE) {
+                                    FILE_ATTRIBUTE_NORMAL, NULL);
+        if (source != INVALID_HANDLE_VALUE) {
             LARGE_INTEGER size;
             if (GetFileType(source) == FILE_TYPE_DISK && GetFileSizeEx(source, &size)) {
                 if (size.QuadPart > MDEDITOR_MAX_DOCUMENT_BYTES) {
@@ -230,11 +240,20 @@ static int copy_file(const char *from, const char *to)
                                                 FILE_ATTRIBUTE_NORMAL, NULL);
                     if (target != INVALID_HANDLE_VALUE) {
                         char chunk[65536];
-                        DWORD count = 0;
                         status = MDEDITOR_OK;
-                        while (ReadFile(source, chunk, sizeof chunk, &count, NULL) && count != 0) {
+                        while (status == MDEDITOR_OK) {
+                            // ReadFile returns 0 at EOF as well as on error; the return value
+                            // distinguishes the two and keeps a short copy from being reported
+                            // as success.
+                            DWORD read = 0;
+                            if (!ReadFile(source, chunk, sizeof chunk, &read, NULL)) {
+                                status = MDEDITOR_IO;
+                                break;
+                            }
+                            if (read == 0)
+                                break;
                             DWORD written = 0;
-                            if (!WriteFile(target, chunk, count, &written, NULL) || written != count) {
+                            if (!WriteFile(target, chunk, read, &written, NULL) || written != read) {
                                 status = MDEDITOR_IO;
                                 break;
                             }
@@ -309,11 +328,30 @@ static int remove_tree(const char *path)
 
 static int move_path(const char *from, const char *to)
 {
+#if defined(__linux__)
+    // RENAME_NOREPLACE makes "never replace an existing destination" atomic. The old
+    // lstat-then-rename check left a window in which a file created by another process was
+    // silently replaced.
+#ifndef RENAME_NOREPLACE
+#define RENAME_NOREPLACE (1 << 0)
+#endif
+    return renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE) == 0 ? MDEDITOR_OK
+                                                                          : MDEDITOR_IO;
+#elif defined(__APPLE__)
+    // renamex_np is the macOS equivalent; RENAME_EXCL refuses an existing destination.
+#ifndef RENAME_EXCL
+#define RENAME_EXCL 0x00000004
+#endif
+    extern int renamex_np(const char *, const char *, unsigned int);
+    return renamex_np(from, to, RENAME_EXCL) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+#else
     struct stat info;
-    // rename(2) silently replaces an existing destination, so the check has to come first.
+    // Fallback for Unix without an atomic no-replace rename. The destination is checked first;
+    // this is still a small race, but no such platform is built by the release workflow.
     if (lstat(to, &info) == 0 || errno != ENOENT)
         return MDEDITOR_IO;
     return rename(from, to) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+#endif
 }
 
 static int create_file_exclusive(const char *path)

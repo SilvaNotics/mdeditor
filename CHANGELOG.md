@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.4.3 — 2026-12-02
+
+- Keep every open tab in step with a folder rename or move. Renaming or moving a folder now rebases the tabs of all notes underneath it; previously only the exact renamed path was updated, so a save from a child tab could conflict or write to an old location.
+- Harden file-tree names and drops: Windows-forbidden characters such as `:` are refused (a colon silently became an alternate data stream), a new file gets `.md` when no extension is typed, and a file rename must keep a Markdown extension so the entry stays visible and openable. A multi-file drop is staged and rolled back when any copy fails, including two files with the same name.
+- Fix the drop target under a file row or an empty subfolder. Every directory list now carries its own drop target; before, those drops climbed to the root and moved the file to the top level.
+- Make platform file operations exact: Windows no longer reports a truncated copy as success, and Linux/macOS use an atomic no-replace rename instead of a check-then-rename race.
+- On macOS, closing the window now saves and hides the editor instead of quitting it; the Dock icon reopens it, Cmd+W closes a tab, and Cmd+Q quits. Register the Markdown extensions with the system so Finder's **Open With** and double-click can launch the app.
+- Fix the rename UI for folders (it no longer uses a file icon or strips a dotted folder name), keep the sidebar selection on a renamed/moved entry, and clear the drag origin when an OS drag is cancelled.
+- Rewrite the README around a short feature overview, and reorganise `AGENTS.md` into clearer build, verification, layout, file and release sections.
+
 ## v0.4.2 — 2026-12-02
 
 - Edit the folder from the file tree. Right-clicking a row offers **New file**, **New folder**, **Rename**, **Delete** and **Show in file manager**, and right-clicking the empty area below the tree offers the two create commands for the top level. The sidebar header gains a **New folder** button beside the new-file one, and names are entered inline — Enter keeps the name, Escape cancels, and an existing name is refused instead of being overwritten. A folder is deleted with everything inside it after a confirmation.
@@ -28,7 +38,7 @@
 - Let a document style itself. A `<style>` block, or a `style` attribute on inline HTML, is filtered by a small sanitiser built on `css-tree`: only typographic and box properties with plain values survive, `body`/`:root` selectors are scoped to the note, and `url(...)`, positioning, `@import`, and `@font-face` are dropped, so a note cannot restyle the editor or its panels.
 - Fix clicks under a rendered block landing one line late. CodeMirror measures a block widget by its border box, but the widget's spacing was a margin, which the browser paints and the height map does not count, so a click below a code block or table resolved to the following line; the spacing is padding now and the caret lands where the pointer is.
 
-## v0.2.13
+## v0.2.13 — 2026-12-01
 
 - Fold a heading to its content from the editor: every heading in Live preview and Source mode carries an arrow that collapses the section down to the next heading of the same or higher level, leaving an ellipsis. Fenced code keeps its own fold controls.
 - Line headings up with their body text. The fold arrow sat in the text flow and pushed every heading one glyph to the right; it is now absolutely positioned in the left gutter, so a heading starts on the same column as the paragraph under it, including when the pane narrows.
@@ -54,12 +64,12 @@
 - Rewrite the README around what the editor does today, and expand `AGENTS.md` into the full workflow,
   verification route, layout contract and release checklist.
 
-## v0.2.12
+## v0.2.12 — 2026-12-01
 
 - Stop the first-frame stylesheet from breaking the app. The boot colours were an inline style block, and the bundler hashes inline blocks into the content security policy; a hash makes browsers ignore `'unsafe-inline'`, so every style applied at runtime was dropped — CodeMirror's own theme (which is why the editor and Source mode collapsed) and the theme variables written from JavaScript (which is why imported and custom themes stopped changing anything). The rules now live in `apps/desktop/public/boot.css` and no inline block is left in the document.
 - Pin the window frame with `position: fixed; inset: 0` instead of `100vh`/`100dvh`, so the frame always matches the visible window whatever the webview reports for viewport units.
 
-## v0.2.11
+## v0.2.11 — 2026-12-01
 
 - Toggle the task the preview actually drew. The checkbox order now comes from the Markdown tree instead of a line scan, so a checklist indented into a code block no longer shifts every later toggle onto the wrong line.
 - Make preview links work in Reading: a click or Enter opens the address, while Live preview keeps Ctrl/Command-click so a plain click can still put the cursor in the link.
@@ -69,18 +79,18 @@
 - Repaint the reading pane and its diagrams when the theme changes, keying the diagram cache on the resolved palette so custom and imported themes are picked up too.
 - Take the frame height from the viewport itself (`100dvh`) so no missing height rule can collapse the interface, and drop the divider line above the status bar.
 
-## v0.2.10
+## v0.2.10 — 2026-12-01
 
 - Give the React root the height its child needs, so the app frame fills the window again. v0.2.9 pinned the frame to the viewport but the root element in between had no height, which collapsed the whole interface into a strip at the top of the window.
 
-## v0.2.9
+## v0.2.9 — 2026-12-01
 
 - Pin the window frame to the viewport: only the panes scroll, so a long document no longer drags the title bar, the file tree, the outline and the status bar along when it is scrolled.
 - Keep a pane's scroll to itself (overscroll containment) so reaching an end does not chain the gesture to the window.
 - Load images written with an absolute Windows path. The renderer percent-encodes the backslashes, which made the sanitizer read `E:` as an unknown scheme and drop the address before the loader ever saw it.
 - Reject whitespace inside a preview link before handing it to the platform opener, so the handler receives exactly the URL that was checked.
 
-## v0.2.8
+## v0.2.8 — 2026-12-01
 
 - Slant emphasis again: the interface fonts have no italic face, so the browser is now allowed to synthesize one instead of drawing emphasis upright.
 - Identify an image by its contents rather than its file extension, so a screenshot saved as `.png` while it is really a JPEG shows up instead of disappearing.
@@ -95,7 +105,7 @@
 - Stop tracking the 7.9 MB icon source image; it is only needed when regenerating the app icons.
 - Run the C test suite under address and undefined behavior sanitizers, and check Rust formatting, in CI.
 
-## v0.2.7
+## v0.2.7 — 2026-12-01
 
 - Reject a save when the file was written after the disk check, and still save when only its timestamp moved.
 - Decline to display a preview whose rendered markup exceeds 16 MiB and report the limit instead.
@@ -107,7 +117,7 @@
 - Open http, https, and mailto links from the preview in the system browser.
 - Color Mermaid diagrams with the current theme so they stay readable on every palette.
 
-## v0.2.5
+## v0.2.5 — 2026-11-30
 
 - Match the native Windows title bar to the editor theme, style scrollbars, and let users resize sidebars and close the open folder.
 - Highlight supported fenced code languages in Live Preview and Reading.
@@ -115,12 +125,12 @@
 - Use the WebView2 download bootstrapper for the Windows installer and enforce the 20 MB limit on installers and portable archives.
 - Update the icon in the Markdown preview example.
 
-## v0.2.1
+## v0.2.1 — 2026-11-30
 
 - Build a portable archive and installer for Linux x86-64, Windows x86-64, macOS Apple Silicon, and macOS Intel. Publish all eight packages when a version tag passes CI.
 - Update the Vitest development dependency to address published advisories.
 
-## v0.2.0
+## v0.2.0 — 2026-11-30
 
 - Open Markdown folders in a file sidebar and keep multiple documents in tabs with separate undo history, cursor positions, and viewing modes.
 - Navigate headings in the outline. Edit formatted Markdown inline, switch to Markdown source, or read without modifying the document.
@@ -130,13 +140,13 @@
 - Initialize a shared `.mdeditor` configuration directory. Portable archives initialize it beside the app at first launch.
 - Replace the desktop application icon.
 
-## v0.1.1
+## v0.1.1 — 2026-11-30
 
 - Limit document reads, saves, and rendering to 16 MiB of input and 64 MiB of generated HTML. Reject non-regular files when opening documents.
 - Limit local image loading to 64 requests and 32 MiB of image file data per preview.
 - Update MD4C to 0.6.0 and apply the KaTeX dependency security update.
 - Build portable archives for Linux, macOS, and Windows. CI checks a 20,000,000-byte size limit for each archive.
 
-## v0.1.0
+## v0.1.0 — 2026-11-30
 
 - Add the C17 Markdown and file I/O library, the `mdeditor cat` and `mdeditor render` commands, and a cross-platform Tauri desktop editor with Markdown, math, and diagram previews.

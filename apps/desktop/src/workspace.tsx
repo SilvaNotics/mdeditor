@@ -13,7 +13,7 @@ interface DirectoryEntry { name: string; directory: boolean }
 export interface Folder { name: string; path: string; entries: DirectoryEntry[] }
 
 /** What a workspace mutation did to documents that were already open. */
-export interface MutationResult { affectedTab: FileInfo | null; closedIds: number[] }
+export interface MutationResult { affectedTabs: FileInfo[]; closedIds: number[] }
 
 export function workspaceParts(root: string, file: string) {
   const windows = /^[a-z]:[\\/]|^\\\\/i.test(root);
@@ -29,7 +29,13 @@ const keyOf = (parts: string[]) => parts.join('\u0000');
 
 /** The tree only lists Markdown, so its label leaves the implied extension off. */
 function displayName(name: string) {
-  return name.replace(/\.(md|markdown|mdown)$/i, '');
+  return name.replace(/\.(md|markdown|mdown|txt)$/i, '');
+}
+
+/** A new or renamed file stays openable: a bare name gets the editor's default extension. */
+function markdownName(name: string, directory: boolean) {
+  if (directory || /\.[^./\\]+$/.test(name)) return name;
+  return `${name}.md`;
 }
 
 /** The absolute path of a tree entry, in the separator its folder uses. */
@@ -80,7 +86,7 @@ interface TreeState {
   onToggleFolder: (parts: string[]) => void;
   onSelect: (key: string, directory: boolean) => void;
   onContextMenu: (event: React.MouseEvent, parts: string[], directory: boolean) => void;
-  onBeginRename: (parts: string[]) => void;
+  onBeginRename: (parts: string[], directory: boolean) => void;
   onBeginCreate: (parent: string[], directory: boolean) => void;
   onCommitEdit: (name: string) => void;
   onCancelEdit: () => void;
@@ -185,7 +191,7 @@ function Directory({ parts }: { parts: string[] }) {
       {open ? <FolderOpen size={16} aria-hidden="true" /> : <FolderIcon size={16} aria-hidden="true" />}
       <span className="tree-label">{name}</span>
     </button>
-    {(open || creating) && <ul className="tree-list">
+    {(open || creating) && <ul className="tree-list" data-drop-parts={JSON.stringify(parts)}>
       {creating && tree.editing && <NameEditor initial={tree.editing.initial} directory={tree.editing.directory}
         onCommit={tree.onCommitEdit} onCancel={tree.onCancelEdit} />}
       {!open ? null : entries?.length
@@ -274,11 +280,17 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
   /** Hands the gesture to the operating system, which copies the file where it is dropped. */
   async function startOsDrag(path: string) {
     try {
+      // The plugin reports Cancel when the OS gesture ends without a drop. Without this the
+      // origin stays armed, and the next external drag of the same file is mistaken for a move.
+      const events = new Channel<{ result: 'Dropped' | 'Cancel' }>();
+      events.onmessage = ({ result }) => {
+        if (result === 'Cancel') dragOut.current = null;
+      };
       await invoke('plugin:drag|start_drag', {
         item: [path],
         image: DRAG_ICON,
         options: { mode: 'copy' },
-        onEvent: new Channel(),
+        onEvent: events,
       });
     } catch (error) {
       dragOut.current = null;
@@ -317,20 +329,25 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
   async function commitEdit(name: string) {
     const edit = editing;
     setEditing(null);
+    if (!edit || !name) return;
+    const finalName = markdownName(name, edit.directory);
     // A rename to the same name changes nothing; a new entry keeps its suggested name.
-    if (!edit || !name || (edit.mode === 'rename' && name === edit.initial)) return;
+    if (edit.mode === 'rename' && finalName === edit.initial) return;
     try {
       if (edit.mode === 'rename') {
-        onMutated(await invoke<MutationResult>('workspace_rename', { parts: edit.parent, newName: name }));
+        onMutated(await invoke<MutationResult>('workspace_rename', { parts: edit.parent, newName: finalName }));
+        // The old selection names a path that no longer exists; follow the renamed entry so the
+        // header buttons keep acting on it.
+        setSelection({ parts: [...edit.parent.slice(0, -1), finalName], directory: edit.directory });
         await refreshTree();
       } else if (edit.mode === 'create-file') {
-        await invoke<string>('workspace_create_file', { folderParts: edit.parent, name });
+        await invoke<string>('workspace_create_file', { folderParts: edit.parent, name: finalName });
         // Reveal the branch the note was created in, then open it like any other document.
         setSelection({ parts: edit.parent, directory: true });
         await refreshTree();
-        onOpen([...edit.parent, name], false);
+        onOpen([...edit.parent, finalName], false);
       } else {
-        await invoke('workspace_create_folder', { folderParts: edit.parent, name });
+        await invoke('workspace_create_folder', { folderParts: edit.parent, name: finalName });
         setSelection({ parts: edit.parent, directory: true });
         await refreshTree();
       }
@@ -353,6 +370,15 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
     if (keyOf(from) === keyOf(to) || (to.length > from.length && keyOf(to).startsWith(keyOf(from) + '\u0000'))) return;
     try {
       onMutated(await invoke<MutationResult>('workspace_move', { fromParts: from, toFolderParts: to }));
+      // Keep the selection on the entry that moved, and rebase a selected descendant as well.
+      const moved = [...to, from.at(-1)!];
+      const fromKey = keyOf(from);
+      setSelection((current) => {
+        if (!current) return current;
+        const key = keyOf(current.parts);
+        if (key !== fromKey && !key.startsWith(`${fromKey}\u0000`)) return current;
+        return { parts: [...moved, ...current.parts.slice(from.length)], directory: current.directory };
+      });
       await refreshTree();
     } catch (error) {
       onError(String(error));
@@ -438,11 +464,11 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
       // Keep the menu inside the window, like a native one.
       setMenu({ x: Math.min(event.clientX, window.innerWidth - 190), y: Math.min(event.clientY, window.innerHeight - 190), parts, directory });
     },
-    onBeginRename: (parts) => setEditing({
+    onBeginRename: (parts, directory) => setEditing({
       mode: 'rename',
       parent: parts,
       initial: parts.at(-1) ?? '',
-      directory: false,
+      directory,
     }),
     onBeginCreate: (parent, directory) => setEditing({
       mode: directory ? 'create-folder' : 'create-file',
@@ -504,7 +530,7 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
     { label: 'newFile', icon: <FilePlus2 size={14} aria-hidden="true" />, action: () => onBeginCreate(menu.directory ? menu.parts : menu.parts.slice(0, -1), false) },
     { label: 'newFolder', icon: <FolderPlus size={14} aria-hidden="true" />, action: () => onBeginCreate(menu.directory ? menu.parts : menu.parts.slice(0, -1), true) },
     ...(menu.parts.length ? [
-      { label: 'renameEntry' as Message, icon: <Pencil size={14} aria-hidden="true" />, action: () => tree.onBeginRename(menu.parts) },
+      { label: 'renameEntry' as Message, icon: <Pencil size={14} aria-hidden="true" />, action: () => tree.onBeginRename(menu.parts, menu.directory) },
       { label: 'revealInFolder' as Message, icon: <SquareArrowOutUpRight size={14} aria-hidden="true" />, action: () => { void invoke('reveal_in_folder', { parts: menu.parts }).catch((error) => onError(String(error))); } },
       { label: 'deleteEntry' as Message, icon: <Trash2 size={14} aria-hidden="true" />, danger: true, action: () => setPendingDelete({ parts: menu.parts, name: menu.parts.at(-1) ?? '', directory: menu.directory }) },
     ] : []),
