@@ -232,6 +232,29 @@ fn download(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>, Im
     Ok(bytes)
 }
 
+/// `full.md` is normally UTF-8, but the service has returned a BOM (and, rarely, UTF-16) in the
+/// wild; a plain `read_to_string` turned those into "Expected valid UTF-8" and failed the import.
+fn decode_markdown(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return String::from_utf8_lossy(rest).into_owned();
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 /// The result archive holds `full.md` plus pictures and JSON. MinerU has used both an `images/`
 /// folder and flat `<hash>.jpg` siblings of `full.md`, so every image entry is collected wherever it
 /// sits; the caller rewrites the Markdown references to the folder it creates in the workspace.
@@ -254,10 +277,12 @@ fn markdown_from_zip(bytes: &[u8]) -> Result<Archive, ImportError> {
             Err(_) => continue,
         };
         if name.ends_with("full.md") {
-            let mut text = String::new();
-            file.read_to_string(&mut text)
+            let mut data = Vec::new();
+            file.by_ref()
+                .take(MAX_RESULT)
+                .read_to_end(&mut data)
                 .map_err(|error| ImportError::new("rejected", error.to_string()))?;
-            markdown = Some(text);
+            markdown = Some(decode_markdown(&data));
             continue;
         }
         let name = name.trim_start_matches("./").to_owned();
@@ -345,6 +370,18 @@ mod tests {
             writer.finish().unwrap();
         }
         buffer.into_inner()
+    }
+
+    #[test]
+    fn decodes_bom_and_utf16_markdown() {
+        assert_eq!(decode_markdown(b"\xEF\xBB\xBF# Title"), "# Title");
+        let mut utf16 = vec![0xFF, 0xFE];
+        for unit in "# 标题".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_markdown(&utf16), "# 标题");
+        // Invalid UTF-8 must not fail the whole import.
+        assert_eq!(decode_markdown(b"a\xFFb"), "a\u{FFFD}b");
     }
 
     #[test]
