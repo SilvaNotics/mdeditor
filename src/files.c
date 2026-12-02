@@ -174,23 +174,41 @@ static void sync_directory(const char *path)
     free(directory);
 }
 
+// A document created by this editor should get the mode the user's umask asks for, which is what
+// open(..., 0666) does. mkstemp always creates 0600, so the name is built here and the file opened
+// with O_EXCL instead; a name another writer already took is retried.
+static int create_temp(char *temp, size_t capacity, size_t prefix)
+{
+    static unsigned long sequence;
+    for (int attempt = 0; attempt < 32; ++attempt) {
+        unsigned long number = __sync_add_and_fetch(&sequence, 1);
+        int length = snprintf(temp + prefix, capacity - prefix, ".mdeditor-%lx-%lx.tmp",
+                              (unsigned long)getpid(), number);
+        if (length <= 0 || (size_t)length >= capacity - prefix)
+            return -1;
+        int fd = open(temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd >= 0 || errno != EEXIST)
+            return fd;
+    }
+    return -1;
+}
+
 static int write_atomic(const char *path, const char *data, size_t len)
 {
-    static const char suffix[] = ".mdeditor-XXXXXX";
     struct stat original;
     int exists = lstat(path, &original) == 0;
     if ((exists && !S_ISREG(original.st_mode)) || (!exists && errno != ENOENT))
         return MDEDITOR_IO;
     const char *name = strrchr(path, '/');
     size_t prefix = name ? (size_t)(name - path) + 1 : 0;
-    if (prefix > SIZE_MAX - sizeof suffix)
+    if (prefix > SIZE_MAX - 64)
         return MDEDITOR_MEMORY;
-    char *temp = malloc(prefix + sizeof suffix);
+    size_t capacity = prefix + 64;
+    char *temp = malloc(capacity);
     if (!temp)
         return MDEDITOR_MEMORY;
     memcpy(temp, path, prefix);
-    memcpy(temp + prefix, suffix, sizeof suffix);
-    int fd = mkstemp(temp);
+    int fd = create_temp(temp, capacity, prefix);
     int ok = fd >= 0;
     if (ok) {
         while (len != 0 && ok) {

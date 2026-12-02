@@ -482,7 +482,12 @@ function App({ settings }: { settings: SettingsState }) {
     if (!isTauri()) return;
     let stop: (() => void) | undefined;
     let disposed = false;
-    void listen<OpenedFile>('open-file', (event) => openDefaultRef.current(event.payload))
+    void listen<OpenedFile>('open-file', (event) => {
+      openDefaultRef.current(event.payload);
+      // The event already carried this file, and the page will not read the queue again: drain it
+      // so a later second launch does not keep queueing documents nothing takes.
+      void invoke('take_pending_files').catch(() => {});
+    })
       .then((unlisten) => { stop = unlisten; })
       .catch((error) => setFileError(String(error)));
     // Restore after the listener is registered, so a macOS open event that arrives during the
@@ -811,7 +816,7 @@ function App({ settings }: { settings: SettingsState }) {
               aria-expanded={hasChildren ? !collapsedOutline.has(path) : undefined}
               aria-label={t('outlineHeading', { level: heading.level, name: heading.label || t('untitledHeading') })}
               title={t('jumpToHeading')}
-              onClick={() => { if (hasChildren) toggleOutline(path); }}>
+              onClick={() => { if (hasChildren) toggleOutline(path); else jump(heading); }}>
               {hasChildren
                 ? <span className="outline-arrow" aria-hidden="true">▸</span>
                 : <span className="outline-arrow" aria-hidden="true" />}

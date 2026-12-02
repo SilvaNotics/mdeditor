@@ -1,6 +1,6 @@
 import { foldEffect, foldedRanges, unfoldEffect } from '@codemirror/language';
 import type { EditorState, StateEffect, Transaction } from '@codemirror/state';
-import { sectionAt } from './folding';
+import { sections } from './folding';
 
 /** A heading fold remembered by line number and text, so a file edited outside skips the stale fold. */
 export interface SessionFolds {
@@ -115,12 +115,18 @@ export function foldsOf(state: EditorState): SessionFolds[] {
  */
 export function restoreFolds(state: EditorState, records: SessionFolds[] | undefined): EditorState {
   if (!records?.length) return state;
+  // Every section is resolved in one walk; asking per record re-parsed the whole document for
+  // each of the (up to 500) remembered folds.
+  const byLine = new Map<number, { from: number; to: number }>();
+  for (const section of sections(state)) {
+    if (section.to > section.from) byLine.set(section.line, section);
+  }
   const effects: StateEffect<unknown>[] = [];
   for (const record of records) {
     if (record.line < 1 || record.line > state.doc.lines) continue;
     const line = state.doc.line(record.line);
     if (line.text !== record.text) continue;
-    const section = sectionAt(state, line.from);
+    const section = byLine.get(line.from);
     if (!section) continue;
     effects.push(foldEffect.of({ from: section.from, to: section.to }));
   }

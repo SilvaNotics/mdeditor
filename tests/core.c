@@ -1,7 +1,15 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "mdeditor.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #define CHECK(condition) do { \
     if (!(condition)) { fprintf(stderr, "line %d: %s\n", __LINE__, #condition); exit(1); } \
@@ -106,5 +114,16 @@ int main(void)
     CHECK(mdeditor_session_read(".", &state) == MDEDITOR_IO);
     CHECK(state.data == NULL && state.len == 0);
     CHECK(remove("session-state.json") == 0);
+
+#ifndef _WIN32
+    // A document the editor creates should get the mode the umask asks for, not mkstemp's 0600.
+    mode_t previous = umask(022);
+    CHECK(mdeditor_write_file("mode.md", "x\n", 2) == MDEDITOR_OK);
+    struct stat created;
+    CHECK(stat("mode.md", &created) == 0);
+    CHECK((created.st_mode & 0777) == 0644);
+    umask(previous);
+    CHECK(remove("mode.md") == 0);
+#endif
     return 0;
 }

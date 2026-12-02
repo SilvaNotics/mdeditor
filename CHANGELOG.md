@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Keep a task checkbox attached to its own line. A document that writes `<input type="checkbox">` as raw HTML used to become a bound checkbox as well, taking a place in the task index so that ticking one box edited the next task; only the renderer's own box (the first element of a task list item) is bound now and any other input is left inert.
+- Jump to a leaf heading from the outline with a single click or Enter; entries with subheadings keep their click for collapsing, and double-click still jumps.
+- Stop the pending-document queue from growing. The page drains it when an "open-file" event arrives, and the bridge keeps at most 64 entries in case nothing ever does, so a second launch no longer pins the full text of every file it handed over.
+- Give a newly created note the mode the umask asks for instead of the temporary file's `0600`; an existing note still keeps its own mode.
+- Resolve the remembered heading folds from one pass over the document instead of re-walking it for every fold.
+
 ## v0.3.5 — 2026-12-02
 
 - Resume where you left off. Closing the window remembers the folder, the open notes and the active one, the sidebar and outline state (including widths and folder branches), the folded sections of every note, and the window size, and the next launch restores them. The state lives in `session.json` beside `settings.json` — or in the portable `.mdeditor/` folder — not in the settings file; the C core owns its bounded read and atomic write. Launching with a file (argument, drop, or "Open with") opens that file and restores only the sidebar and the window.

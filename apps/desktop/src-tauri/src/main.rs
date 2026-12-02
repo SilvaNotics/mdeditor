@@ -22,6 +22,22 @@ type StartupPath = Mutex<Option<PathBuf>>;
 #[derive(Default)]
 struct PendingFiles(Mutex<Vec<OpenedFile>>);
 
+impl PendingFiles {
+    /// The page drains this queue when it handles an "open-file" event, so in normal use it holds
+    /// at most the files that arrived before the listener existed. The bound is a backstop: each
+    /// entry carries the whole document text.
+    const LIMIT: usize = 64;
+
+    fn queue(&self, file: OpenedFile) {
+        if let Ok(mut files) = self.0.lock() {
+            if files.len() == Self::LIMIT {
+                files.remove(0);
+            }
+            files.push(file);
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct Folder {
     name: String,
@@ -361,9 +377,7 @@ fn main() {
                             .ok()
                             .and_then(|mut files| files.open(&path).ok());
                         if let Some(opened) = opened {
-                            if let Ok(mut pending) = app.state::<PendingFiles>().0.lock() {
-                                pending.push(opened.clone());
-                            }
+                            app.state::<PendingFiles>().queue(opened.clone());
                             let _ = app.emit("open-file", opened);
                         }
                         if let Some(window) = app.get_webview_window("main") {
@@ -445,9 +459,7 @@ fn main() {
                         .ok()
                         .and_then(|mut files| files.open(&path).ok());
                     if let Some(opened) = opened {
-                        if let Ok(mut pending) = app.state::<PendingFiles>().0.lock() {
-                            pending.push(opened.clone());
-                        }
+                        app.state::<PendingFiles>().queue(opened.clone());
                         let _ = app.emit("open-file", opened);
                     }
                 }
@@ -460,7 +472,26 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::openable;
+    use super::{openable, FileInfo, OpenedFile, PendingFiles};
+
+    #[test]
+    fn pending_files_stay_bounded() {
+        let pending = PendingFiles::default();
+        for id in 0..(PendingFiles::LIMIT as u32 + 3) {
+            pending.queue(OpenedFile {
+                file: FileInfo {
+                    id,
+                    name: "note.md".into(),
+                    path: "note.md".into(),
+                },
+                text: String::new(),
+            });
+        }
+        let files = pending.0.lock().unwrap();
+        assert_eq!(files.len(), PendingFiles::LIMIT);
+        // The oldest entries are dropped first.
+        assert_eq!(files[0].file.id, 3);
+    }
 
     #[test]
     fn opens_only_web_and_mail_links() {

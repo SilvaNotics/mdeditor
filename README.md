@@ -52,8 +52,9 @@ beside. Tabs shrink as more open, stop at a readable minimum, and then scroll in
 ### Outline and headings
 
 - **Outline** entries nest by heading level. Each entry carries a triangle that turns as its branch
-  opens and closes: clicking the entry collapses or expands the branch, double-clicking jumps to the
-  heading, and the panel follows the cursor while you edit.
+  opens and closes: clicking an entry with subheadings collapses or expands the branch, clicking a
+  leaf entry — or pressing Enter on either — jumps to it, double-clicking always jumps, and the
+  panel follows the cursor while you edit.
 - **Heading folds** sit in the left gutter of Live preview and Source mode: click the arrow to hide a
   section down to the next heading of the same or higher level, leaving `…` behind; click again to
   reveal it. Fenced code keeps its own fold controls.

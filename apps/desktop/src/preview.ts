@@ -272,10 +272,21 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
 
   markHighlights(fragment);
 
-  // The renderer tags its own checkboxes. Keeping that class lets the toggle below bind to them
-  // only, so a checkbox written into the document as raw HTML can never shift the task index.
-  const boxes = Array.from(fragment.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
-  for (const input of fragment.querySelectorAll('input')) if (input.type !== 'checkbox') input.remove();
+  // Only the renderer's own task box may be bound: it is the first element of a task list item.
+  // A checkbox written into the document as raw HTML is kept visible but inert, because binding
+  // it would consume a task index and make a click toggle a different line.
+  const boxes: HTMLInputElement[] = [];
+  for (const input of Array.from(fragment.querySelectorAll<HTMLInputElement>('input'))) {
+    if (input.type !== 'checkbox') {
+      input.remove();
+      continue;
+    }
+    const item = input.parentElement;
+    const owned = input.classList.contains('task-list-item-checkbox')
+      && item?.tagName === 'LI'
+      && item.firstElementChild === input;
+    if (owned) boxes.push(input); else input.disabled = true;
+  }
   // Checkboxes stay inert unless the caller can write the toggle back into the document.
   boxes.forEach((box, index) => {
     if (!options.onToggleTask) {

@@ -256,8 +256,9 @@ test('copies the fence text and confirms it in place', async () => {
 test('lets a task be ticked from the preview and reports which one', async () => {
   const toggled: number[] = [];
   const result = await buildPreview(
-    '<ul><li><input type="checkbox" disabled> 未完成</li>' +
-    '<li><input type="checkbox" checked disabled> 已完成</li></ul><input type="text">',
+    '<ul><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled> 未完成</li>' +
+    '<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" checked disabled> 已完成</li></ul>' +
+    '<input type="text">',
     null, signal(), diagrams, { onToggleTask: (index) => toggled.push(index) },
   );
   const boxes = result.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
@@ -268,6 +269,28 @@ test('lets a task be ticked from the preview and reports which one', async () =>
   document.body.append(result);
   try {
     boxes[1]!.click();
+  } finally {
+    document.body.replaceChildren();
+  }
+  expect(toggled).toEqual([1]);
+});
+
+test('a checkbox written as raw HTML cannot shift the task index', async () => {
+  const toggled: number[] = [];
+  const result = await buildPreview(
+    '<p><input type="checkbox"></p>' +
+    '<ul><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled> one</li>' +
+    '<li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" checked disabled> two</li></ul>',
+    null, signal(), diagrams, { onToggleTask: (index) => toggled.push(index) },
+  );
+  const boxes = [...result.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(boxes).toHaveLength(3);
+  // The raw one stays as inert content; only the renderer's own boxes carry a task index.
+  expect(boxes[0]!.disabled).toBe(true);
+  expect(boxes.slice(1).map((box) => box.disabled)).toEqual([false, false]);
+  document.body.append(result);
+  try {
+    boxes[2]!.click();
   } finally {
     document.body.replaceChildren();
   }

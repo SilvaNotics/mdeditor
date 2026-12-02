@@ -162,6 +162,10 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   counting regex matches per line: a `- [ ]` indented into a code block shifts every later index, so
   ticking one task edits another. In Live preview a task's `ListMark` and the space after it are
   hidden, not replaced, so the checkbox does not sit behind a literal `-`.
+- `buildPreview` may bind only the renderer's own task checkbox: the first element child of a task
+  `<li>` that carries `task-list-item-checkbox`. Any other `input` is left inert (or removed). A raw
+  HTML `<input type="checkbox">` in the document is not a task, and binding it consumed an index so
+  that the next click ticked a different line.
 - Reading-mode task rows pull the checkbox into the list indent
   (`.rendered li > input[type="checkbox"] { margin-inline-start: -1.4em }`) and drop the bullet, so
   task text starts on the same column as ordinary list text.
