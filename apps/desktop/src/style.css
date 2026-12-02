@@ -390,7 +390,9 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 
 #print-root { display: none; }
 @media print {
-  html, body { background: #fff; }
+  /* The app locks html/body to the window so its panes scroll themselves. Printing keeps that
+     lock unless it is released here, and the paged output then stops after the first viewport. */
+  html, body { height: auto; overflow: visible; background: #fff; }
   #root, dialog, .context-menu, .context-panel, .menu-panel { display: none !important; }
   #print-root { display: block; }
   #print-root .rendered { max-width: none; margin: 0; padding: 0; }
