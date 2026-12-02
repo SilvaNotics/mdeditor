@@ -671,6 +671,17 @@ int mdeditor_write_file(const char *path, const char *data, size_t len)
     return write_atomic(path, data, len);
 }
 
+// Imported images are binary, so they take the same atomic path as a document but skip the UTF-8
+// check that exists to protect Markdown.
+int mdeditor_write_bytes(const char *path, const char *data, size_t len)
+{
+    if (!valid_path(path) || !data)
+        return MDEDITOR_ARGUMENT;
+    if (len > MDEDITOR_MAX_DOCUMENT_BYTES)
+        return MDEDITOR_LIMIT;
+    return write_atomic(path, data, len);
+}
+
 int mdeditor_session_read(const char *path, mdeditor_buffer *out)
 {
     if (!out)

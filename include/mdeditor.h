@@ -33,6 +33,9 @@ enum {
  * A failed read or render leaves the output buffer empty. */
 int mdeditor_read_file(const char *path, mdeditor_buffer *out);
 int mdeditor_write_file(const char *path, const char *data, size_t len);
+/* Writes binary content (imported images) atomically; unlike mdeditor_write_file it does not
+ * require UTF-8. The same 16 MiB bound and path rules apply. */
+int mdeditor_write_bytes(const char *path, const char *data, size_t len);
 /* Picks the file an application was asked to open from its command line, such as a drag onto
  * the executable or an "Open with" launch. Arguments are UTF-8 and start with the program name;
  * the first argument that names an existing regular file wins, while options (a leading '-')

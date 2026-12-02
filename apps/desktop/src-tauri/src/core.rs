@@ -36,7 +36,7 @@ impl Drop for Buffer {
 
 extern "C" {
     fn mdeditor_read_file(path: *const c_char, out: *mut Buffer) -> c_int;
-    fn mdeditor_write_file(path: *const c_char, text: *const c_char, len: usize) -> c_int;
+    fn mdeditor_write_bytes(path: *const c_char, data: *const c_char, len: usize) -> c_int;
     fn mdeditor_render(text: *const c_char, len: usize, preview: c_int, out: *mut Buffer) -> c_int;
     fn mdeditor_session_read(path: *const c_char, out: *mut Buffer) -> c_int;
     fn mdeditor_session_write(path: *const c_char, text: *const c_char, len: usize) -> c_int;
@@ -109,7 +109,7 @@ pub fn write(path: &Path, text: &str) -> Result<(), String> {
 /// Writes raw bytes (imported images) through the same C core path as documents.
 pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let path = file_path(path)?;
-    check(unsafe { mdeditor_write_file(path.as_ptr(), bytes.as_ptr().cast(), bytes.len()) })
+    check(unsafe { mdeditor_write_bytes(path.as_ptr(), bytes.as_ptr().cast(), bytes.len()) })
 }
 
 /// Reads the editor session file. The C core enforces the regular-file, UTF-8 and size rules.
@@ -196,5 +196,14 @@ mod tests {
         let found = super::argument_path(&["mdeditor".into(), "--debug".into(), name.into()]);
         std::fs::remove_file(name).unwrap();
         assert_eq!(found, Some(std::path::PathBuf::from(name)));
+    }
+
+    #[test]
+    fn writes_binary_bytes_without_a_utf8_check() {
+        let path = std::env::temp_dir().join(format!("mdeditor-bytes-{}.png", std::process::id()));
+        let bytes = [0x89u8, b'P', b'N', b'G', 0x00, 0xFF, 0xFE];
+        super::write_bytes(&path, &bytes).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        std::fs::remove_file(path).unwrap();
     }
 }
