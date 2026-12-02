@@ -987,9 +987,15 @@ function App({ settings }: { settings: SettingsState }) {
                   <FileDown size={15} aria-hidden="true" />{t('export')}<ChevronRight size={14} aria-hidden="true" className="menu-submenu-arrow" />
                 </button>
                 <div className="menu-panel submenu-panel" role="menu" aria-label={t('export')}>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportPdf(); }}>{t('exportPdf')}</button>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('epub'); }}>{t('exportEpub')}</button>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>{t('exportWord')}</button>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportPdf(); }}>
+                    <FileText size={15} aria-hidden="true" />{t('exportPdf')}
+                  </button>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('epub'); }}>
+                    <BookOpen size={15} aria-hidden="true" />{t('exportEpub')}
+                  </button>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>
+                    <FileDown size={15} aria-hidden="true" />{t('exportWord')}
+                  </button>
                 </div>
               </div>
               <hr />
