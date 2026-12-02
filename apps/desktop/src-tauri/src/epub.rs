@@ -2,6 +2,7 @@ use roxmltree::Document;
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 use std::path::Path;
+use std::process::{Command, Stdio};
 use zip::ZipArchive;
 
 const MAX_EPUB: usize = 100 * 1024 * 1024;
@@ -15,6 +16,150 @@ const MAX_CHAPTERS: usize = 2000;
 pub struct Book {
     pub markdown: String,
     pub images: Vec<(String, Vec<u8>)>,
+}
+
+/// Prefers Pandoc when it is installed: its EPUB reader keeps reading order, footnotes, nested
+/// tables and media better than the small built-in converter. Without Pandoc (or when it fails) the
+/// local parser still produces a usable note, so an import never depends on an external program.
+pub fn convert_preferred(path: &Path, bytes: &[u8]) -> Result<Book, String> {
+    if let Some(book) = pandoc(path) {
+        return Ok(book);
+    }
+    convert(bytes)
+}
+
+fn pandoc(path: &Path) -> Option<Book> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or_default();
+    let directory =
+        std::env::temp_dir().join(format!("mdeditor-epub-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&directory).ok()?;
+    let media = directory.join("media");
+    let output = directory.join("note.md");
+    let status = Command::new("pandoc")
+        .arg("-f")
+        .arg("epub")
+        .arg("-t")
+        .arg("gfm")
+        .arg("--wrap=none")
+        .arg(format!("--extract-media={}", media.display()))
+        .arg("-o")
+        .arg(&output)
+        .arg(path)
+        .current_dir(&directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let book = match status {
+        Ok(status) if status.success() => std::fs::read_to_string(&output)
+            .ok()
+            .filter(|markdown| !markdown.trim().is_empty())
+            .map(|markdown| {
+                let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+                let mut seen: HashMap<String, Vec<u8>> = HashMap::new();
+                let mut names: HashMap<String, String> = HashMap::new();
+                collect_media(&media, &mut images, &mut seen, &mut names);
+                let markdown = retarget(&markdown, &names);
+                Book { markdown, images }
+            }),
+        _ => None,
+    };
+    let _ = std::fs::remove_dir_all(&directory);
+    book
+}
+
+/// Walks Pandoc's media folder and stores every picture under an `images/` name. The lookup map goes
+/// from the archive basename to that stored reference, which is what `retarget` substitutes.
+fn collect_media(
+    directory: &Path,
+    images: &mut Vec<(String, Vec<u8>)>,
+    seen: &mut HashMap<String, Vec<u8>>,
+    names: &mut HashMap<String, String>,
+) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_media(&path, images, seen, names);
+            continue;
+        }
+        if images.len() >= MAX_IMAGES {
+            return;
+        }
+        let Some(base) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some(name) = image_name(base) else {
+            continue;
+        };
+        let Some(bytes) = std::fs::read(&path)
+            .ok()
+            .filter(|bytes| bytes.len() <= MAX_IMAGE)
+        else {
+            continue;
+        };
+        let target = unique_name(&format!("images/{name}"), &bytes, seen);
+        names
+            .entry(base.to_ascii_lowercase())
+            .or_insert(target.clone());
+        if !seen.contains_key(&target) {
+            seen.insert(target.clone(), bytes.clone());
+            images.push((target, bytes));
+        }
+    }
+}
+
+/// Replaces every Markdown image destination whose file name came out of Pandoc with the flattened
+/// `images/<file>` name. Absolute and relative Pandoc destinations both end in that file name.
+fn retarget(markdown: &str, names: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    loop {
+        let Some((start, open)) = destination_start(rest) else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..start]);
+        let after = &rest[start + open..];
+        let Some(end) = after.find(')') else {
+            out.push_str(&rest[start..]);
+            break;
+        };
+        let mut destination = after[..end].trim();
+        if destination.starts_with('<') && destination.ends_with('>') {
+            destination = &destination[1..destination.len() - 1];
+        }
+        let file = destination
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
+        let key = decode_percent(file).to_ascii_lowercase();
+        match names.get(&key) {
+            Some(target) => {
+                out.push_str(&rest[start..start + open]);
+                out.push_str(target);
+                out.push(')');
+            }
+            None => out.push_str(&rest[start..start + open + end + 1]),
+        }
+        rest = &after[end + 1..];
+    }
+    out
+}
+
+/// Finds `](` in a Markdown image/link destination. Only images are retargeted, so the callers pass
+/// Markdown that Pandoc wrote for pictures; a plain link to a media file would be rare.
+fn destination_start(text: &str) -> Option<(usize, usize)> {
+    let index = text.find("](")?;
+    Some((index, 2))
 }
 
 /// Converts an EPUB into one Markdown document locally. MinerU does not accept EPUB uploads, and a
@@ -553,6 +698,18 @@ mod tests {
         assert!(markdown.contains("# One"));
         assert!(markdown.contains("Second"));
         assert!(!markdown.contains("Ignored"));
+    }
+
+    #[test]
+    fn retargets_pandoc_media_paths() {
+        let mut names = HashMap::new();
+        names.insert("pic.png".to_owned(), "images/pic.png".to_owned());
+        let markdown = retarget(
+            "![a](media/pic.png)\n![b](<C:/tmp/media/pic.png>)\n[page](chapter.md)",
+            &names,
+        );
+        assert_eq!(markdown.matches("images/pic.png").count(), 2, "{markdown}");
+        assert!(markdown.contains("[page](chapter.md)"), "{markdown}");
     }
 
     #[test]

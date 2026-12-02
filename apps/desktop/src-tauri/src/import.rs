@@ -58,7 +58,8 @@ pub fn import(
             extracted_pages: 0,
             total_pages: 0,
         });
-        let book = epub::convert(&bytes).map_err(|error| ImportError::new("rejected", error))?;
+        let book = epub::convert_preferred(&path, &bytes)
+            .map_err(|error| ImportError::new("rejected", error))?;
         Archive {
             markdown: book.markdown,
             images: book

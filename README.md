@@ -142,7 +142,9 @@ the file.
 **File → Import** accepts PDF, Word, and EPUB. PDF and Word go through the [MinerU](https://mineru.net)
 online API: enter a token from your MinerU account in **Settings → Import**, enable it, then pick a
 file. The upload, polling, and Markdown download are handled by the app; progress is shown in the
-document pane. EPUB is converted locally and never leaves the machine. The note is created in the
+document pane. EPUB is converted locally and never leaves the machine; when [Pandoc](https://pandoc.org)
+is on `PATH` it is used for the conversion (better footnotes, nested tables, and media), and the built-in
+converter takes over when Pandoc is missing or fails. The note is created in the
 folder selected in the file tree (the focused row's folder, else the active note's folder, else the
 top level); with no folder open it becomes an untitled draft tab that you save yourself. The token is
 stored in plain text in `settings.json`.
