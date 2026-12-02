@@ -330,6 +330,7 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut found = false;
+        let mut chapter_with_margin = false;
         for index in 0..archive.len() {
             let mut entry = archive.by_index(index).unwrap();
             let name = entry.name().unwrap().into_owned();
@@ -339,9 +340,19 @@ mod tests {
                 assert!(styles.contains("@page { margin: 18mm; }"), "{styles}");
                 assert!(styles.contains("body { margin: 2.2em 1.7em"), "{styles}");
                 found = true;
+            } else if name.ends_with(".xhtml") {
+                let mut chapter = String::new();
+                entry.read_to_string(&mut chapter).unwrap();
+                if chapter.contains("style=\"margin: 2.2em 1.7em;") {
+                    chapter_with_margin = true;
+                }
             }
         }
         assert!(found, "the exported EPUB has no stylesheet");
+        assert!(
+            chapter_with_margin,
+            "no chapter carries the inline page margin"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

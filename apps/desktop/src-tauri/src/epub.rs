@@ -226,6 +226,7 @@ fn decode_percent(source: &str) -> String {
 /// whitespace. rdocx writes every chapter with `<link href="styles.css">`; appending to that sheet is
 /// enough and keeps the package valid.
 const EPUB_MARGINS: &str = "\n/* Added by MDEditor: readable page whitespace. */\n@page { margin: 18mm; }\nbody { margin: 2.2em 1.7em !important; line-height: 1.65; }\nimg, svg, table { max-width: 100%; height: auto; }\n";
+const EPUB_BODY_STYLE: &str = " style=\"margin: 2.2em 1.7em; line-height: 1.65;\"";
 
 /// Adds page whitespace to a freshly exported EPUB. The updated archive is written beside the book
 /// first so a failed rewrite never leaves the export truncated.
@@ -260,6 +261,19 @@ fn widen_styles(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
             text.push_str(EPUB_MARGINS);
             body = text.into_bytes();
             changed = true;
+        } else if name.ends_with(".xhtml") || name.ends_with(".html") {
+            // Some readers drop linked stylesheets; the inline body margin survives that and keeps
+            // the chapter from touching the screen edge.
+            let mut text = String::from_utf8_lossy(&body).into_owned();
+            if let Some(start) = text.find("<body") {
+                if let Some(end) = text[start..].find('>').map(|offset| start + offset) {
+                    if !text[start..end].contains("style=") {
+                        text.insert_str(start + 5, EPUB_BODY_STYLE);
+                        body = text.into_bytes();
+                        changed = true;
+                    }
+                }
+            }
         }
         entries.push((name, body));
     }
@@ -348,6 +362,16 @@ mod tests {
         assert!(styles.contains("p { color: #000; }"), "{styles}");
         assert!(styles.contains("@page { margin: 18mm; }"), "{styles}");
         assert!(styles.contains("body { margin: 2.2em 1.7em"), "{styles}");
+        let mut chapter = String::new();
+        archive
+            .by_name("EPUB/ch1.xhtml")
+            .unwrap()
+            .read_to_string(&mut chapter)
+            .unwrap();
+        assert!(
+            chapter.contains("style=\"margin: 2.2em 1.7em;"),
+            "{chapter}"
+        );
         assert_eq!(
             archive.by_name("mimetype").unwrap().compression(),
             zip::CompressionMethod::Stored
