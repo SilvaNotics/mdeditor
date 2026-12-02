@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.1 — 2026-12-02
+## v0.3.5 — 2026-12-02
 
 - Resume where you left off. Closing the window remembers the folder, the open notes and the active one, the sidebar and outline state (including widths and folder branches), the folded sections of every note, and the window size, and the next launch restores them. The state lives in `session.json` beside `settings.json` — or in the portable `.mdeditor/` folder — not in the settings file; the C core owns its bounded read and atomic write. Launching with a file (argument, drop, or "Open with") opens that file and restores only the sidebar and the window.
 - Fix a folder branch that a restored session opened but never filled: the loading effect restarted on every render with a new `parts` array, and its cleanup cancelled the in-flight listing while the loading flag kept it from starting again.
