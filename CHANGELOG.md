@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0 — 2026-12-02
+
+- Export the active tab as PDF, EPUB, or Word from a submenu in the editor's right-click menu and from **File → Export**. Word and EPUB are written straight from the note's Markdown; PDF is printed from the reading view so themes and Chinese text survive, using WebView2's `PrintToPdf` on Windows and the system print dialog elsewhere. Local images are embedded and remote ones are counted in the notice.
+- Complete the editor's right-click menu: **Cut**, **Copy**, **Paste**, **Insert** (headings, quotes, lists, tasks, code, divider, link, image, and a mail-client-style table grid with a custom-size form), **Format** (ticks the selection's current format and swaps block formats instead of stacking them), and **Export**. The menu is only available while editing; the file tree keeps its own menu.
+- Import PDF, Word, and EPUB through **File → Import**. PDF and Word use the MinerU API — upload a file, poll the batch task, and take `full.md` from the result archive — with progress in the document pane; EPUB is converted locally so it never leaves the machine. Imported notes land in the focused folder, or in a draft tab when no folder is open.
+- Add **Settings → Import** for the MinerU token and the enable switch. The token is stored in `settings.json`; enabling requires a non-empty token.
+- Disable the WebView2 default context menu and suppress browser context menus elsewhere, so native menus no longer appear behind the app's own.
+- Keep table-size grids, submenus, and print-only output inside the CSP-safe stylesheet; the PDF render root is a plain element outside the app shell.
+
 ## v0.4.3 — 2026-12-02
 
 - Keep every open tab in step with a folder rename or move. Renaming or moving a folder now rebases the tabs of all notes underneath it; previously only the exact renamed path was updated, so a save from a child tab could conflict or write to an old location.

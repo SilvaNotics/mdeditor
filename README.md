@@ -37,6 +37,9 @@ For a portable build, extract the whole archive into a writable folder, includin
   entries — including from the system file manager.
 - **Unlost work.** Autosave, conflict-aware saving, and session restore that brings back the folder,
   notes, layout, folds, and window size.
+- **Export and import.** Write the active note as PDF, EPUB, or Word from the editor's right-click
+  menu or **File → Export**, and turn a PDF, Word document, or EPUB back into Markdown with
+  **File → Import** (MinerU for PDF and Word, a local converter for EPUB).
 - **Native desktop integration.** Open files from the shell or the file manager; a second launch
   focuses the window that is already running.
 - **Themes and languages.** Four built-in palettes, JSON and Obsidian themes, and six interface
@@ -119,6 +122,30 @@ sidebar and the window.
 Named files are written after 750 ms without edits, and pending changes are flushed before a tab
 closes. If the file changed on disk, use **Save As** to keep your edits separately; give untitled
 drafts a path with **File → Save**.
+
+### Export, import, and the editor menu
+
+Right-click in the editor for **Cut**, **Copy**, **Paste**, **Insert**, **Format**, and **Export**.
+Insert offers headings, quotes, lists, task lists, fenced code, dividers, links, images, and tables;
+the table entry opens a size grid and a custom-size form. Format appears when text is selected, ticks
+the format the selection already has, and applies Markdown-compatible changes (a heading replaces a
+list prefix rather than stacking on it). The Windows and macOS native context menus are disabled so
+this is the only editor menu.
+
+**File → Export** writes the active tab as PDF, EPUB, or Word. Word and EPUB are built directly from
+the note's Markdown; the PDF is printed from the reading view, so it keeps the theme and Chinese
+text. Local images are embedded and remote images are skipped, with a count in the notice. Exporting
+an unsaved draft is allowed; it is exported under its tab name. Windows prints straight to a chosen
+file through WebView2; macOS and Linux open the system print dialog, where **Save as PDF** produces
+the file.
+
+**File → Import** accepts PDF, Word, and EPUB. PDF and Word go through the [MinerU](https://mineru.net)
+online API: enter a token from your MinerU account in **Settings → Import**, enable it, then pick a
+file. The upload, polling, and Markdown download are handled by the app; progress is shown in the
+document pane. EPUB is converted locally and never leaves the machine. The note is created in the
+folder selected in the file tree (the focused row's folder, else the active note's folder, else the
+top level); with no folder open it becomes an untitled draft tab that you save yourself. The token is
+stored in plain text in `settings.json`.
 
 ## Keyboard shortcuts
 

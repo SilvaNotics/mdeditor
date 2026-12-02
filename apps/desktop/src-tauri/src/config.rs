@@ -36,6 +36,12 @@ struct Settings {
     theme: String,
     #[serde(default = "default_language")]
     language: String,
+    /// The MinerU token used by PDF and Word import. Stored in plain text because this application
+    /// has no keychain integration; it is only ever sent by the Rust side.
+    #[serde(default, rename = "mineruKey")]
+    mineru_key: String,
+    #[serde(default, rename = "mineruEnabled")]
+    mineru_enabled: bool,
 }
 
 fn default_language() -> String {
@@ -47,6 +53,8 @@ impl Default for Settings {
         Self {
             theme: "system".into(),
             language: default_language(),
+            mineru_key: String::new(),
+            mineru_enabled: false,
         }
     }
 }
@@ -73,6 +81,10 @@ pub struct ThemeFile {
 pub struct ThemeSettings {
     theme: String,
     language: String,
+    #[serde(rename = "mineruKey")]
+    mineru_key: String,
+    #[serde(rename = "mineruEnabled")]
+    mineru_enabled: bool,
     obsidian: Vec<ObsidianTheme>,
     directory: String,
     files: Vec<ThemeFile>,
@@ -114,24 +126,47 @@ impl Config {
         fs::create_dir_all(&themes).map_err(|error| format!("{}: {error}", self.0.display()))?;
         let settings = self.0.join("settings.json");
         if !settings.try_exists().map_err(|e| e.to_string())? {
-            self.select("system", "en")?;
+            self.select("system", "en", "", false)?;
         }
         Ok((settings, themes))
     }
 
-    pub fn select(&self, theme: &str, language: &str) -> Result<(), String> {
+    pub fn select(
+        &self,
+        theme: &str,
+        language: &str,
+        mineru_key: &str,
+        mineru_enabled: bool,
+    ) -> Result<(), String> {
         if !matches!(language, "en" | "zh" | "ja" | "fr" | "de" | "ru")
             || theme.is_empty()
             || theme.len() > 1024
         {
             return Err("Invalid preferences".into());
         }
+        let mineru_key = mineru_key.trim();
+        if mineru_key.len() > 4096 || mineru_key.chars().any(char::is_control) {
+            return Err("The MinerU API key is not valid".into());
+        }
+        if mineru_enabled && mineru_key.is_empty() {
+            return Err("Enter a MinerU API key before enabling import".into());
+        }
         let settings = serde_json::to_string_pretty(&Settings {
             theme: theme.to_owned(),
             language: language.to_owned(),
+            mineru_key: mineru_key.to_owned(),
+            mineru_enabled,
         })
         .map_err(|e| e.to_string())?;
         core::write(&self.0.join("settings.json"), &(settings + "\n"))
+    }
+
+    /// The import token, read straight from settings.json. The page never sees it.
+    pub fn mineru(&self) -> Result<(String, bool), String> {
+        let (settings, _) = self.initialize()?;
+        let text = core::read(&settings)?;
+        let settings: Settings = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        Ok((settings.mineru_key, settings.mineru_enabled))
     }
 
     pub fn themes(&self) -> Result<ThemeSettings, String> {
@@ -187,6 +222,8 @@ impl Config {
         Ok(ThemeSettings {
             theme: preferences.theme,
             language: preferences.language,
+            mineru_key: preferences.mineru_key,
+            mineru_enabled: preferences.mineru_enabled,
             obsidian,
             directory: themes.to_string_lossy().into_owned(),
             files,
@@ -242,7 +279,7 @@ mod tests {
         let executable = base.join("MDEditor.app/Contents/MacOS/mdeditor-desktop");
         let global = locate(Ok(executable.clone()), || Ok(base.join("home"))).unwrap();
         assert_eq!(global.themes().unwrap().theme, "system");
-        global.select("midnight", "de").unwrap();
+        global.select("midnight", "de", "", false).unwrap();
         assert_eq!(global.themes().unwrap().theme, "midnight");
         fs::write(base.join(PORTABLE_MARKER), "").unwrap();
         let portable = locate(Ok(executable), || {
@@ -275,6 +312,35 @@ mod tests {
         assert_eq!(themes.files[0].id, "user:theme");
         assert_eq!(themes.errors.len(), 1);
         assert_eq!(global.themes().unwrap().theme, "midnight");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn reads_old_settings_and_requires_a_key_to_enable_import() {
+        let base = std::env::temp_dir().join(format!("mdeditor-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let config = Config::global(&base);
+        fs::create_dir_all(base.join(".mdeditor")).unwrap();
+        fs::write(
+            base.join(".mdeditor/settings.json"),
+            r#"{"theme":"system","language":"zh"}"#,
+        )
+        .unwrap();
+        let themes = config.themes().unwrap();
+        assert_eq!(themes.language, "zh");
+        assert_eq!(themes.mineru_key, "");
+        assert!(!themes.mineru_enabled);
+
+        assert!(config.select("system", "zh", "", true).is_err());
+        config
+            .select("system", "zh", "  secret-token  ", true)
+            .unwrap();
+        let themes = config.themes().unwrap();
+        assert_eq!(themes.mineru_key, "secret-token");
+        assert!(themes.mineru_enabled);
+        let text = fs::read_to_string(base.join(".mdeditor/settings.json")).unwrap();
+        assert!(text.contains("\"mineruKey\": \"secret-token\""));
+        assert!(text.contains("\"mineruEnabled\": true"));
         fs::remove_dir_all(base).unwrap();
     }
 }

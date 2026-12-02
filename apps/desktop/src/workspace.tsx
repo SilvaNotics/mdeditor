@@ -233,9 +233,13 @@ function Entries({ entries, parent }: { entries: DirectoryEntry[]; parent: strin
   })}</>;
 }
 
+function activePartsKey(parts: string[] | null): string {
+  return parts ? parts.join('\u0000') : '';
+}
+
 interface MenuItem { label: Message; icon: ReactNode; action: () => void; danger?: boolean }
 
-export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPick, onRefresh, onClose, onMutated, onError, onOpen, ...actions }: {
+export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPick, onRefresh, onClose, onMutated, onError, onOpen, onFocusFolder, ...actions }: {
   folder: Folder | null;
   hidden: boolean;
   refresh: number;
@@ -252,6 +256,8 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
   expanded: ReadonlySet<string>;
   onToggleFolder: (parts: string[]) => void;
   onOpen: (parts: string[], preview?: boolean) => void;
+  /** The folder Import writes into: the selected branch, else the active note's folder, else root. */
+  onFocusFolder: (parts: string[]) => void;
 }) {
   const t = useTranslation();
   // What the header buttons and the context menu act on. A null selection follows the note being
@@ -312,6 +318,12 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
     if (!selection) return activeParent();
     return selection.directory ? selection.parts : selection.parts.slice(0, -1);
   };
+  const folderKey = folder ? folder.path : '';
+  const focusKey = selection ? keyOf(selection.parts) : activePartsKey(actions.activeParts);
+  useEffect(() => {
+    onFocusFolder(target());
+    // target() reads selection, the active note and the folder; the joined keys capture all three.
+  }, [focusKey, selection?.directory, folderKey, onFocusFolder]);
   const activeParentRef = useRef<() => string[]>(() => []);
   function activeParent() { return activeParentRef.current(); }
   activeParentRef.current = () => {

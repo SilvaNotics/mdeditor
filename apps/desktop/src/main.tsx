@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
-import { BookOpen, Check, ChevronRight, CircleAlert, CodeXml, FilePlus2, FileText, FolderMinus, FolderOpen, ListTree, NotebookPen, PanelLeft, PenLine, Plus, Save, Settings2, X } from 'lucide-react';
-import { Text, type EditorState } from '@codemirror/state';
+import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileDown, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, X } from 'lucide-react';
+import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -24,10 +24,11 @@ import { livePreview } from './live-preview';
 import { Autosave } from './autosave';
 import { SettingsDialog, useSettings, type SettingsState } from './settings';
 import { languageContext, localError, useTranslation } from './locale';
-import { editItems, editorLanguage, editorPhrases } from './editing-actions';
+import { bulletCommand, codeBlockCommand, dividerCommand, editItems, editorLanguage, editorPhrases, formatState, headingCommands, imageCommand, inlineCommands, insertTable, numberCommand, quoteCommand, taskCommand, type FormatState } from './editing-actions';
 import { Menu } from './menu';
 import { panelLimit, SidebarResize } from './sidebar-resize';
 import { previewSlot } from './tabs';
+import { ContextMenu, type MenuRow } from './context-menu';
 import './style.css';
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
@@ -35,6 +36,7 @@ type Action = 'new' | 'open' | 'folder' | 'closeFolder' | 'refresh' | 'save' | '
 
 type Mode = 'live' | 'source' | 'reading';
 const modes = { live: PenLine, source: CodeXml, reading: BookOpen } as const;
+const headingIcons = { 1: Heading1, 2: Heading2, 3: Heading3 } as const;
 const headingSelector = 'h1,h2,h3,h4,h5,h6';
 type ReadingHeading = { element: HTMLHeadingElement; level: number; label: string };
 
@@ -50,6 +52,8 @@ class Tab {
   readingScrollTop = 0;
   mode: Mode = 'live';
   welcome = false;
+  /** A name for an imported draft that has no file yet; `name` appends the Markdown extension. */
+  label = '';
   // A preview tab is the transient one a single click replaces. It turns permanent on a double
   // click, on the first edit, or when it is the tab a new note opens beside.
   preview: boolean;
@@ -64,7 +68,7 @@ class Tab {
     this.autosave = new Autosave(() => this.file !== null && this.dirty, () => this.write(false), notify);
   }
 
-  get name() { return this.file?.name ?? 'Untitled.md'; }
+  get name() { return this.file?.name ?? (this.label ? `${this.label}.md` : 'Untitled.md'); }
   get dirty() { return !this.state.doc.eq(this.saved); }
 
   async write(saveAs: boolean) {
@@ -72,6 +76,7 @@ class Tab {
     if (this.file && !saveAs && !this.dirty) return true;
     const result = await invoke<FileInfo | null>('save_document', {
       id: this.file?.id ?? null, text: encodeDocument(snapshot.toString(), this.format), saveAs,
+      name: this.file ? null : this.name,
     });
     if (!result) return false;
     this.file = result;
@@ -87,7 +92,7 @@ function imageLoader(id: number | undefined) {
 function App({ settings }: { settings: SettingsState }) {
   const t = useTranslation();
   const { language } = settings.preferences;
-  const localName = (tab: Tab) => tab.file?.name ?? t('untitled');
+  const localName = (tab: Tab) => tab.welcome ? t('untitled') : tab.name;
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const editorHost = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView>(null);
@@ -111,6 +116,11 @@ function App({ settings }: { settings: SettingsState }) {
   const [working, setWorking] = useState(false);
   const [fileError, setFileError] = useState('');
   const [previewError, setPreviewError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [context, setContext] = useState<{ x: number; y: number; selection: boolean; format: FormatState } | null>(null);
+  const [importProgress, setImportProgress] = useState<{ stage: string; extractedPages: number; totalPages: number } | null>(null);
+  // The folder the tree has focused, which is where an import writes when a workspace is open.
+  const importFolder = useRef<string[]>([]);
   const [nativeMenu, setNativeMenu] = useState(nativeChrome);
   const [promptTab, setPromptTab] = useState<Tab | null>(null);
   const [showFiles, setShowFiles] = useState(() => !window.matchMedia('(max-width: 640px)').matches);
@@ -153,6 +163,13 @@ function App({ settings }: { settings: SettingsState }) {
     heading.from <= position && (sourceHeadings[index + 1]?.from ?? Infinity) > position);
   const saveStatus = t(active.autosave.writing ? 'saving' : active.autosave.error ? 'saveFailed'
     : active.dirty ? (active.file ? 'savePending' : 'unsavedDraft') : active.file ? 'saved' : 'newNote');
+
+  // Outside the editor's own menus nothing may show a platform menu (Inspect, Reload, Back).
+  useEffect(() => {
+    const suppress = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener('contextmenu', suppress);
+    return () => window.removeEventListener('contextmenu', suppress);
+  }, []);
 
   useEffect(() => {
     const resize = () => setViewport(window.innerWidth);
@@ -430,6 +447,226 @@ function App({ settings }: { settings: SettingsState }) {
     }
   }
 
+  function run(command: (view: EditorView) => boolean) {
+    const view = editor.current;
+    if (!view || active.mode === 'reading') return;
+    view.focus();
+    command(view);
+  }
+
+  function draft(title: string, markdown: string) {
+    const tab = new Tab(redraw);
+    tab.label = title;
+    tab.state = editorState(markdown);
+    // The saved snapshot stays empty, so a draft the user never names still asks to be saved.
+    tab.saved = EditorState.create({}).doc;
+    tab.preview = false;
+    setTabs((current) => current.length === 1 && current[0]!.welcome ? [tab] : [...current, tab]);
+    setActive(tab);
+  }
+
+  function exportError(error: unknown) {
+    const message = typeof error === 'string' ? error : error instanceof Error ? error.message : String(error);
+    // Export failures must not offer the save retry the file banner shows.
+    setNotice(`${t('exportFailed')}: ${message}`);
+  }
+
+  async function exportMarkdown(kind: 'epub' | 'word') {
+    if (working) return;
+    if (active.welcome) { setNotice(t('exportFailed')); return; }
+    setWorking(true);
+    setFileError('');
+    try {
+      const result = await invoke<{ path: string; remoteImages: number; missingImages: number } | null>('export_document', {
+        kind,
+        markdown: active.state.doc.toString(),
+        source: active.file?.path ?? null,
+        suggested: active.welcome ? 'Untitled.md' : active.name,
+      });
+      if (!result) return;
+      const name = result.path.split(/[\\/]/).pop() ?? result.path;
+      setNotice(t('exported', { name }) + (result.remoteImages > 0
+        ? ` ${t('exportRemoteImages', { count: result.remoteImages })}` : ''));
+    } catch (error) {
+      exportError(error);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function exportPdf() {
+    if (working) return;
+    if (active.welcome) { setNotice(t('exportFailed')); return; }
+    setWorking(true);
+    setFileError('');
+    try {
+      const html = await invoke<string>('render_markdown', { text: active.state.doc.toString() });
+      const fragment = await buildPreview(html, imageLoader(active.file?.id), new AbortController().signal, renderDiagrams);
+      const root = window.document.getElementById('print-root');
+      if (!root) throw new Error('The print container is missing');
+      root.className = 'rendered print-root';
+      root.dataset.title = active.welcome ? t('untitled') : active.name;
+      root.replaceChildren(fragment);
+      const images = Array.from(root.querySelectorAll('img'));
+      await Promise.all(images.map((image) => image.complete ? Promise.resolve() : new Promise<void>((resolve) => {
+        image.addEventListener('load', () => resolve(), { once: true });
+        image.addEventListener('error', () => resolve(), { once: true });
+      })));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      try {
+        if (await invoke<boolean>('pdf_support')) {
+          const path = await invoke<string | null>('export_pdf', {
+            suggested: (active.welcome ? t('untitled') : active.name).replace(/\.md$/i, '') + '.pdf',
+          });
+          if (path) setNotice(t('exported', { name: path.split(/[\\/]/).pop() ?? path }));
+        } else {
+          // macOS and Linux keep the system print dialog; "Save as PDF" lives there.
+          window.print();
+        }
+      } finally {
+        root.replaceChildren();
+        root.removeAttribute('data-title');
+      }
+    } catch (error) {
+      exportError(error);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function copySelection(cut: boolean) {
+    const view = editor.current;
+    if (!view) return;
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    if (!text) return;
+    try {
+      await invoke('write_clipboard', { text });
+      if (cut) {
+        view.focus();
+        view.dispatch(view.state.replaceSelection(''));
+      }
+    } catch (error) {
+      exportError(error);
+    }
+  }
+
+  async function pasteClipboard() {
+    const view = editor.current;
+    if (!view) return;
+    try {
+      const text = await invoke<string>('read_clipboard');
+      view.focus();
+      view.dispatch(view.state.replaceSelection(text), { userEvent: 'input' });
+    } catch (error) {
+      exportError(error);
+    }
+  }
+
+  async function importFile() {
+    if (working) return;
+    setWorking(true);
+    setFileError('');
+    setImportProgress({ stage: 'uploading', extractedPages: 0, totalPages: 0 });
+    const unlisten = await listen<{ stage: string; extractedPages: number; totalPages: number }>('import-progress', (event) => {
+      setImportProgress(event.payload);
+    });
+    try {
+      const result = await invoke<{ title: string; markdown: string; file: FileInfo | null } | null>('import_document', {
+        folder: importFolder.current,
+      });
+      if (!result) return;
+      if (result.file) openTab({ file: result.file, text: result.markdown }, false);
+      else draft(result.title, result.markdown);
+      setNotice(t('importDone', { name: result.title }));
+    } catch (error) {
+      const raw = error as { code?: string; message?: string } | string;
+      const code = typeof raw === 'object' ? raw.code : '';
+      const detail = typeof raw === 'object' ? raw.message : String(raw);
+      const key = code === 'notConfigured' ? 'importNeedsKey'
+        : code === 'unauthorized' ? 'importUnauthorized'
+        : code === 'network' ? 'importNetwork'
+        : code === 'tooLarge' ? 'importTooLarge'
+        : code === 'unsupported' ? 'importUnsupported'
+        : 'importRejected';
+      setFileError(t(key, { message: detail ?? '' }));
+    } finally {
+      unlisten();
+      setImportProgress(null);
+      setWorking(false);
+    }
+  }
+
+  function openContext(event: { clientX: number; clientY: number; preventDefault: () => void }) {
+    const view = editor.current;
+    if (!view || reading) return;
+    event.preventDefault();
+    setContext({
+      x: event.clientX,
+      y: event.clientY,
+      selection: !view.state.selection.main.empty,
+      format: formatState(view.state),
+    });
+  }
+
+  const contextItems: MenuRow[] = context ? [
+    { label: t('cut'), icon: Scissors, disabled: !context.selection || working, onSelect: () => void copySelection(true) },
+    { label: t('copy'), icon: Clipboard, disabled: !context.selection || working, onSelect: () => void copySelection(false) },
+    { label: t('paste'), icon: ClipboardPaste, disabled: working, onSelect: () => void pasteClipboard() },
+    { kind: 'separator' },
+    {
+      kind: 'submenu', label: t('insert'), icon: Plus, disabled: context.selection, items: [
+        ...[1, 2, 3].map((level) => ({ label: t('heading', { level }), icon: headingIcons[level as 1 | 2 | 3], onSelect: () => run(headingCommands[level as 1 | 2 | 3]) })),
+        { label: t('quote'), icon: Quote, onSelect: () => run(quoteCommand) },
+        { label: t('bullets'), icon: List, onSelect: () => run(bulletCommand) },
+        { label: t('numbers'), icon: ListOrdered, onSelect: () => run(numberCommand) },
+        { label: t('tasks'), icon: ListTodo, onSelect: () => run(taskCommand) },
+        { label: t('codeBlock'), icon: Code2, onSelect: () => run(codeBlockCommand) },
+        { label: t('divider'), icon: Minus, onSelect: () => run(dividerCommand) },
+        { label: t('link'), icon: Link2, onSelect: () => run(inlineCommands.link) },
+        { label: t('image'), icon: Image, onSelect: () => run(imageCommand) },
+        { kind: 'separator' },
+        { kind: 'submenu', label: t('table'), icon: Table2, items: [
+          { kind: 'table', label: t('insertTable'), onPick: (rows, cols) => run(insertTable(rows, cols)) },
+          { kind: 'table-custom', label: t('customTable'), confirm: t('create'), rowsLabel: t('rows'), columnsLabel: t('columns'), onPick: (rows, cols) => run(insertTable(rows, cols)) },
+        ] },
+      ],
+    },
+    {
+      kind: 'submenu', label: t('format'), icon: CodeXml, disabled: !context.selection, items: [
+        ...[1, 2, 3].map((level) => ({
+          label: t('heading', { level }), icon: headingIcons[level as 1 | 2 | 3], checked: context.format.heading === level,
+          onSelect: () => run(headingCommands[level as 1 | 2 | 3]),
+        })),
+        { kind: 'separator' },
+        { label: t('quote'), icon: Quote, checked: context.format.quote, onSelect: () => run(quoteCommand) },
+        { label: t('bullets'), icon: List, checked: context.format.list === 'bullets', onSelect: () => run(bulletCommand) },
+        { label: t('numbers'), icon: ListOrdered, checked: context.format.list === 'numbers', onSelect: () => run(numberCommand) },
+        { label: t('tasks'), icon: ListTodo, checked: context.format.list === 'tasks', onSelect: () => run(taskCommand) },
+        { kind: 'separator' },
+        { label: t('bold'), icon: Bold, checked: context.format.bold, onSelect: () => run(inlineCommands.bold) },
+        { label: t('italic'), icon: Italic, checked: context.format.italic, onSelect: () => run(inlineCommands.italic) },
+        { label: t('strikethrough'), icon: Strikethrough, checked: context.format.strikethrough, onSelect: () => run(inlineCommands.strikethrough) },
+        { label: t('inlineCode'), icon: Code2, checked: context.format.code, onSelect: () => run(inlineCommands.code) },
+        { label: t('link'), icon: Link2, checked: context.format.link, onSelect: () => run(inlineCommands.link) },
+      ],
+    },
+    {
+      kind: 'submenu', label: t('export'), icon: FileDown, disabled: working, items: [
+        { label: t('exportPdf'), icon: FileText, onSelect: () => void exportPdf() },
+        { label: t('exportEpub'), icon: BookOpen, onSelect: () => void exportMarkdown('epub') },
+        { label: t('exportWord'), icon: FileDown, onSelect: () => void exportMarkdown('word') },
+      ],
+    },
+  ] : [];
+
+  const importRef = useRef(importFile);
+  importRef.current = importFile;
+  const exportMarkdownRef = useRef(exportMarkdown);
+  exportMarkdownRef.current = exportMarkdown;
+  const exportPdfRef = useRef(exportPdf);
+  exportPdfRef.current = exportPdf;
+
   const performRef = useRef(perform);
   performRef.current = perform;
 
@@ -648,6 +885,13 @@ function App({ settings }: { settings: SettingsState }) {
       { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', action: () => performRef.current('save') },
       { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
       { item: 'Separator' },
+      { id: 'import', text: text('importMenu'), enabled: !reading, action: () => void importRef.current() },
+      { text: text('export'), enabled: !active.welcome, items: [
+        { id: 'exportPdf', text: text('exportPdf'), action: () => void exportPdfRef.current() },
+        { id: 'exportEpub', text: text('exportEpub'), action: () => void exportMarkdownRef.current('epub') },
+        { id: 'exportWord', text: text('exportWord'), action: () => void exportMarkdownRef.current('word') },
+      ] },
+      { item: 'Separator' },
       { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => settingsDialog.current?.showModal() },
     ];
     const edit: MenuEntry[] = [];
@@ -735,6 +979,19 @@ function App({ settings }: { settings: SettingsState }) {
                 <Icon size={15} aria-hidden="true" />{t(label)}{['open', 'folder'].includes(action) ? '…' : ''}
                 {shortcut && <kbd>{shortcutLabel(shortcut)}</kbd>}
               </button>)}
+              <button type="button" disabled={working} onClick={() => { close(); void importFile(); }}>
+                <FileUp size={15} aria-hidden="true" />{t('importMenu')}
+              </button>
+              <div className="menu-submenu">
+                <button type="button" disabled={working || welcome} aria-haspopup="menu">
+                  <FileDown size={15} aria-hidden="true" />{t('export')}<ChevronRight size={14} aria-hidden="true" className="menu-submenu-arrow" />
+                </button>
+                <div className="menu-panel submenu-panel" role="menu" aria-label={t('export')}>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportPdf(); }}>{t('exportPdf')}</button>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('epub'); }}>{t('exportEpub')}</button>
+                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>{t('exportWord')}</button>
+                </div>
+              </div>
               <hr />
               <button type="button" disabled={working} onClick={() => { close(); settingsDialog.current?.showModal(); }}>
                 <Settings2 size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
@@ -785,7 +1042,7 @@ function App({ settings }: { settings: SettingsState }) {
       </div>
     </header>
     <div className="shell">
-    <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
+    <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError} onFocusFolder={(parts) => { importFolder.current = parts; }}
       onMutated={applyMutation}
       expanded={expanded}
       onToggleFolder={(parts) => setExpanded((current) => {
@@ -834,8 +1091,15 @@ function App({ settings }: { settings: SettingsState }) {
           <span>{localError(fileError || active.autosave.error, language)}</span>
           {fileError ? <button className="icon-button" onClick={() => setFileError('')} aria-label={t('dismissError')}><X size={15} aria-hidden="true" /></button>
             : <button disabled={working} onClick={() => void perform('save')}>{t('retrySave')}</button>}</div>}
+        {notice && <div className="banner notice" role="status"><Check size={16} aria-hidden="true" />
+          <span>{notice}</span><button className="icon-button" onClick={() => setNotice('')} aria-label={t('dismissError')}><X size={15} aria-hidden="true" /></button></div>}
+        {importProgress && <div className="banner notice" role="status">
+          <span>{t(importProgress.stage === 'uploading' ? 'importUploading'
+            : importProgress.stage === 'downloading' ? 'importDownloading' : 'importProcessing')}</span>
+          {importProgress.totalPages > 0 && <span>{t('importPages', { done: importProgress.extractedPages, total: importProgress.totalPages })}</span>}
+        </div>}
         <div className="document-body" data-welcome={welcome}>
-          <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} />
+          <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} onContextMenu={openContext} />
           {welcome && <div className="welcome">
             <div className="welcome-icon"><NotebookPen size={25} strokeWidth={1.6} aria-hidden="true" /></div>
             <h1>{t('newNote')}</h1>
@@ -885,6 +1149,7 @@ function App({ settings }: { settings: SettingsState }) {
         <span className="status-divider" />{active.format.ending === '\r\n' ? 'CRLF' : 'LF'}</span>
     </footer>
     {frameless && <WindowResizers />}
+    {context && <ContextMenu x={context.x} y={context.y} label={t('editorMenu')} items={contextItems} onClose={() => setContext(null)} />}
     <SettingsDialog dialog={settingsDialog} state={settings} />
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;

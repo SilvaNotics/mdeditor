@@ -32,28 +32,6 @@ function wrap(prefix: string, suffix = prefix): StateCommand {
   };
 }
 
-function formatLines(prefix: (index: number) => string, existing: RegExp): StateCommand {
-  return ({ state, dispatch }) => {
-    if (state.readOnly) return false;
-    const affected = new Set<number>();
-    for (const range of state.selection.ranges) {
-      const first = state.doc.lineAt(range.from).number;
-      const last = state.doc.lineAt(range.empty ? range.to : range.to - 1).number;
-      for (let n = first; n <= last; n++) affected.add(n);
-    }
-    const lines = [...affected].sort((left, right) => left - right).map((n) => state.doc.line(n));
-    const formatted = lines.every((line, index) => existing.exec(line.text.trimStart())?.[0] === prefix(index));
-    const changes = lines.map((line, index) => {
-      const indent = /^\s*/.exec(line.text)![0].length;
-      const from = line.from + indent;
-      const previous = existing.exec(line.text.slice(indent))?.[0] ?? '';
-      return { from, to: from + previous.length, insert: formatted ? '' : prefix(index) };
-    });
-    dispatch(state.update({ changes, scrollIntoView: true, userEvent: 'input' }));
-    return true;
-  };
-}
-
 function block(before: string, after = ''): StateCommand {
   return ({ state, dispatch }) => {
     if (state.readOnly) return false;
@@ -72,19 +50,175 @@ function block(before: string, after = ''): StateCommand {
   };
 }
 
-const listMark = /^(?:[-+*]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/;
 type EditItem = { label: Message; command: Command; shortcut?: string; level?: number };
+
+export type BlockKind = 'heading1' | 'heading2' | 'heading3' | 'quote' | 'bullets' | 'numbers' | 'tasks';
+
+const headingMark = /^(#{1,6})\s+/;
+const quoteMark = /^>\s?/;
+const taskMark = /^[-+*]\s+\[[ xX]\]\s+/;
+const bulletMark = /^[-+*]\s+/;
+const numberMark = /^\d+[.)]\s+/;
+const blockMark = /^(?:#{1,6}\s+|>\s?|[-+*]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/;
+
+function blockPrefix(kind: BlockKind, index: number): string {
+  if (kind === 'heading1') return '# ';
+  if (kind === 'heading2') return '## ';
+  if (kind === 'heading3') return '### ';
+  if (kind === 'quote') return '> ';
+  if (kind === 'numbers') return `${index + 1}. `;
+  if (kind === 'tasks') return '- [ ] ';
+  return '- ';
+}
+
+function sameBlock(text: string, kind: BlockKind): boolean {
+  if (kind.startsWith('heading')) return headingMark.exec(text)?.[0] === blockPrefix(kind, 0);
+  if (kind === 'quote') return quoteMark.test(text);
+  if (kind === 'tasks') return taskMark.test(text);
+  if (kind === 'bullets') return bulletMark.test(text) && !taskMark.test(text);
+  return numberMark.test(text);
+}
+
+/**
+ * Applies a block prefix to every selected line, replacing any other block prefix cheaply enough
+ * that a heading can become a list item in one action. Clicking the format the line already has
+ * removes it.
+ */
+export function toggleBlock(kind: BlockKind): StateCommand {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) return false;
+    const affected = new Set<number>();
+    for (const range of state.selection.ranges) {
+      const first = state.doc.lineAt(range.from).number;
+      const last = state.doc.lineAt(range.empty ? range.to : range.to - 1).number;
+      for (let n = first; n <= last; n++) affected.add(n);
+    }
+    const lines = [...affected].sort((left, right) => left - right).map((n) => state.doc.line(n));
+    const remove = lines.every((line) => sameBlock(line.text.trimStart(), kind));
+    const changes = lines.map((line, index) => {
+      const indent = /^\s*/.exec(line.text)![0].length;
+      const from = line.from + indent;
+      const previous = blockMark.exec(line.text.slice(indent))?.[0] ?? '';
+      return { from, to: from + previous.length, insert: remove ? '' : blockPrefix(kind, index) };
+    });
+    dispatch(state.update({ changes, scrollIntoView: true, userEvent: 'input' }));
+    return true;
+  };
+}
+
+export const headingCommands: Record<1 | 2 | 3, StateCommand> = {
+  1: toggleBlock('heading1'),
+  2: toggleBlock('heading2'),
+  3: toggleBlock('heading3'),
+};
+
+export const quoteCommand = toggleBlock('quote');
+export const bulletCommand = toggleBlock('bullets');
+export const numberCommand = toggleBlock('numbers');
+export const taskCommand = toggleBlock('tasks');
+
+export const inlineCommands = {
+  bold: wrap('**'),
+  italic: wrap('*'),
+  strikethrough: wrap('~~'),
+  code: wrap('`'),
+  link: wrap('[', '](https://)'),
+} as const;
+
+export const codeBlockCommand = block('```\n', '\n```');
+export const dividerCommand = block('\n---\n');
+export const imageCommand: StateCommand = ({ state, dispatch }) => {
+  if (state.readOnly) return false;
+  const edit = state.changeByRange((range) => ({
+    changes: { from: range.from, to: range.to, insert: '![alt](url)' },
+    range: EditorSelection.range(range.from + 2, range.from + 5),
+  }));
+  dispatch(state.update(edit, { scrollIntoView: true, userEvent: 'input' }));
+  return true;
+};
+
+export interface FormatState {
+  heading: 0 | 1 | 2 | 3;
+  quote: boolean;
+  list: 'bullets' | 'numbers' | 'tasks' | null;
+  bold: boolean;
+  italic: boolean;
+  strikethrough: boolean;
+  code: boolean;
+  link: boolean;
+}
+
+function marked(text: string, from: number, to: number, mark: string): boolean {
+  if (text.slice(Math.max(0, from - mark.length), from) === mark
+      && text.slice(to, to + mark.length) === mark) {
+    return true;
+  }
+  return (text.slice(0, from).split(mark).length - 1) % 2 === 1;
+}
+
+/** The formatting the Format menu should tick for the current selection. */
+export function formatState(state: EditorState): FormatState {
+  const range = state.selection.main;
+  const line = state.doc.lineAt(range.from);
+  const text = line.text;
+  const offset = range.from - line.from;
+  const end = Math.max(offset, Math.min(range.to - line.from, text.length));
+  const heading = /^(#{1,6})\s+/.exec(text)?.[1]?.length ?? 0;
+  return {
+    heading: (heading >= 1 && heading <= 3 ? heading : 0) as FormatState['heading'],
+    quote: quoteMark.test(text),
+    list: taskMark.test(text) ? 'tasks'
+      : bulletMark.test(text) ? 'bullets'
+      : numberMark.test(text) ? 'numbers'
+      : null,
+    bold: marked(text, offset, end, '**'),
+    italic: !marked(text, offset, end, '**') && marked(text, offset, end, '*'),
+    strikethrough: marked(text, offset, end, '~~'),
+    code: marked(text, offset, end, '`'),
+    link: /\[[^\]]*\]\([^)]*\)/.test(text.slice(offset, end))
+      || (text.slice(Math.max(0, offset - 1), offset) === '[' && text.slice(end, end + 2) === ']('),
+  };
+}
+
+/** Inserts a pipe table of `rows` total rows (header included) and `cols` columns. */
+export function insertTable(rows: number, cols: number): StateCommand {
+  return ({ state, dispatch }) => {
+    if (state.readOnly) return false;
+    const width = Math.max(1, Math.min(10, cols));
+    const height = Math.max(1, Math.min(20, rows));
+    const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
+    const empty = Array.from({ length: width }, () => '  ');
+    const lines = [line(empty), line(Array.from({ length: width }, () => '---'))];
+    for (let row = 1; row < height; row += 1) lines.push(line(empty));
+    const edit = state.changeByRange((range) => {
+      const current = state.doc.lineAt(range.from);
+      const before = range.from === current.from && current.number > 1 && state.doc.line(current.number - 1).length
+        ? '\n\n' : range.from === current.from ? '' : '\n\n';
+      const after = range.to >= current.to && current.number < state.doc.lines && state.doc.line(current.number + 1).length
+        ? '\n\n' : '\n\n';
+      const insert = before + lines.join('\n') + after;
+      const anchor = range.from + before.length + 2;
+      return {
+        changes: { from: range.from, to: range.to, insert },
+        range: EditorSelection.cursor(anchor),
+      };
+    });
+    dispatch(state.update(edit, { scrollIntoView: true, userEvent: 'input' }));
+    return true;
+  };
+}
+
 export const editItems: EditItem[][] = [
   [{ label: 'undo', command: undo, shortcut: 'Mod-z' }, { label: 'redo', command: redo, shortcut: 'Mod-Shift-z' },
     { label: 'findReplace', command: openSearchPanel, shortcut: 'Mod-f' }],
-  [{ label: 'bold', command: wrap('**'), shortcut: 'Mod-b' }, { label: 'italic', command: wrap('*'), shortcut: 'Mod-i' },
-    { label: 'strikethrough', command: wrap('~~') }, { label: 'inlineCode', command: wrap('`') },
-    { label: 'link', command: wrap('[', '](https://)'), shortcut: 'Mod-k' }],
-  [1, 2, 3].map((level) => ({ label: 'heading', level, command: formatLines(() => '#'.repeat(level) + ' ', /^#{1,6}(?:\s+|$)/) })),
-  [{ label: 'quote', command: formatLines(() => '> ', /^>\s?/) }, { label: 'bullets', command: formatLines(() => '- ', listMark) },
-    { label: 'numbers', command: formatLines((index) => `${index + 1}. `, listMark) },
-    { label: 'tasks', command: formatLines(() => '- [ ] ', listMark) }, { label: 'codeBlock', command: block('```\n', '\n```') },
-    { label: 'divider', command: block('\n---\n') }],
+  [{ label: 'bold', command: inlineCommands.bold, shortcut: 'Mod-b' }, { label: 'italic', command: inlineCommands.italic, shortcut: 'Mod-i' },
+    { label: 'strikethrough', command: inlineCommands.strikethrough }, { label: 'inlineCode', command: inlineCommands.code },
+    { label: 'link', command: inlineCommands.link, shortcut: 'Mod-k' }],
+  [1, 2, 3].map((level) => ({ label: 'heading', level, command: headingCommands[level as 1 | 2 | 3] })),
+  [{ label: 'quote', command: quoteCommand }, { label: 'bullets', command: bulletCommand },
+    { label: 'numbers', command: numberCommand },
+    { label: 'tasks', command: taskCommand }, { label: 'codeBlock', command: codeBlockCommand },
+    { label: 'divider', command: dividerCommand }],
 ];
 
 export const editingTools = [search(), keymap.of([

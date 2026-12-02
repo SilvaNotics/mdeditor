@@ -55,7 +55,7 @@ const tree = (overrides: Record<string, unknown> = {}) => <FileTree
   folder={folder} hidden={false} refresh={0} footer={null} resize={null}
   onNew={() => {}} onPick={() => {}} onRefresh={() => Promise.resolve()} onClose={() => {}}
   onMutated={() => {}} onError={() => {}} disabled={false} activeParts={null}
-  expanded={new Set()} onToggleFolder={() => {}} onOpen={() => {}} {...overrides} />;
+  expanded={new Set()} onToggleFolder={() => {}} onOpen={() => {}} onFocusFolder={() => {}} {...overrides} />;
 
 function row(host: HTMLElement, name: string) {
   const button = host.querySelector<HTMLButtonElement>(`button[title="${name}"]`);

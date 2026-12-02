@@ -3,13 +3,19 @@
 mod config;
 mod core;
 mod documents;
+mod epub;
+mod export;
 mod images;
+mod import;
+mod mineru;
+mod print;
 
 use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{ipc::Response, AppHandle, Emitter, Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 type OpenDocuments = Mutex<Documents>;
@@ -287,8 +293,79 @@ async fn load_settings(app: AppHandle) -> Result<config::ThemeSettings, String> 
 }
 
 #[tauri::command]
-async fn save_settings(app: AppHandle, theme: String, language: String) -> Result<(), String> {
-    background(move || app_config(&app)?.select(&theme, &language)).await
+async fn save_settings(
+    app: AppHandle,
+    theme: String,
+    language: String,
+    mineru_key: Option<String>,
+    mineru_enabled: Option<bool>,
+) -> Result<(), String> {
+    background(move || {
+        app_config(&app)?.select(
+            &theme,
+            &language,
+            mineru_key.as_deref().unwrap_or_default(),
+            mineru_enabled.unwrap_or(false),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+fn read_clipboard(app: AppHandle) -> Result<String, String> {
+    app.clipboard()
+        .read_text()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn write_clipboard(app: AppHandle, text: String) -> Result<(), String> {
+    app.clipboard()
+        .write_text(text)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn pdf_support() -> bool {
+    print::supported()
+}
+
+#[tauri::command]
+async fn export_document(
+    app: AppHandle,
+    kind: String,
+    markdown: String,
+    source: Option<String>,
+    suggested: String,
+) -> Result<Option<export::ExportResult>, String> {
+    background(move || {
+        let kind = export::Kind::parse(&kind)?;
+        export::export(&app, kind, &markdown, source.as_deref(), Some(&suggested))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn export_pdf(app: AppHandle, suggested: String) -> Result<Option<String>, String> {
+    background(move || print::export(&app, &suggested)).await
+}
+
+#[tauri::command]
+async fn import_document(
+    app: AppHandle,
+    folder: Option<Vec<String>>,
+) -> Result<Option<import::ImportResult>, mineru::ImportError> {
+    let emitter = app.clone();
+    // The import reports a structured error (a code the page translates), so it cannot go through
+    // `background`, which flattens every failure to a string.
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |event: mineru::Progress| {
+            let _ = emitter.emit("import-progress", event);
+        };
+        import::import(&app, folder.as_deref().unwrap_or_default(), &mut progress)
+    })
+    .await
+    .map_err(|error| mineru::ImportError::new("rejected", error.to_string()))?
 }
 
 /// Reopens the folder the editor had open last time, without showing the folder picker. The path is
@@ -584,6 +661,9 @@ fn main() {
         .manage(StartupPath::default())
         .manage(PendingFiles::default())
         .plugin(tauri_plugin_dialog::init())
+        // The editor supplies its own context menus; the plugin gives Cut/Copy/Paste real system
+        // clipboard access, which WebView2 does not expose to `navigator.clipboard` reliably.
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Dragging a row out of the tree: the plugin starts the platform's own drag (OLE on
         // Windows, NSDragging on macOS, GDK on Linux), which the webview alone cannot do.
         .plugin(tauri_plugin_drag::init())
@@ -594,6 +674,20 @@ fn main() {
                         .map(|argument| argument.to_string_lossy().into_owned())
                         .collect::<Vec<_>>(),
                 );
+            }
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                // Every in-app context menu is built by the page. WebView2's own menu (Inspect,
+                // Reload, Back, Save as) must never appear over the editor.
+                let _ = window.with_webview(|webview| unsafe {
+                    let Ok(core) = webview.controller().CoreWebView2() else {
+                        return;
+                    };
+                    let Ok(settings) = core.Settings() else {
+                        return;
+                    };
+                    let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                });
             }
             if let Ok(config) = app_config(app.handle()) {
                 restore_window(app.handle(), &config);
@@ -634,7 +728,13 @@ fn main() {
             workspace_delete,
             workspace_move,
             workspace_copy_into,
-            reveal_in_folder
+            reveal_in_folder,
+            read_clipboard,
+            write_clipboard,
+            pdf_support,
+            export_document,
+            export_pdf,
+            import_document
         ])
         .build(tauri::generate_context!())
         .expect("failed to build MDEditor");

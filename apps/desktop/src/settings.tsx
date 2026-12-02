@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
-import { Palette, RotateCw, X } from 'lucide-react';
+import { Eye, EyeOff, ExternalLink, KeyRound, Palette, RotateCw, X } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { languages, supportedLanguage, translate, useTranslation, type Language } from './locale';
@@ -10,6 +10,8 @@ import { rememberTheme } from './boot';
 interface Settings {
   theme: string;
   language: Language;
+  mineruKey: string;
+  mineruEnabled: boolean;
 }
 interface SettingsPayload extends Omit<Settings, 'language'> {
   language: string;
@@ -20,7 +22,7 @@ interface SettingsPayload extends Omit<Settings, 'language'> {
 }
 
 export function useSettings() {
-  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en' });
+  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false });
   const [custom, setCustom] = useState<Theme[]>([]);
   const [obsidian, setObsidian] = useState<ObsidianTheme[]>([]);
   const [directory, setDirectory] = useState('');
@@ -45,7 +47,12 @@ export function useSettings() {
     setDirectory(settings.directory);
     setCustom(themes);
     setObsidian(settings.obsidian);
-    setPreferences({ theme: available ? settings.theme : 'system', language });
+    setPreferences({
+      theme: available ? settings.theme : 'system',
+      language,
+      mineruKey: settings.mineruKey ?? '',
+      mineruEnabled: Boolean(settings.mineruEnabled),
+    });
     setErrors(issues);
   }
 
@@ -151,7 +158,51 @@ export function SettingsDialog({ dialog, state }: { dialog: RefObject<HTMLDialog
           <RotateCw size={14} aria-hidden="true" />{t('reloadThemes')}
         </button>
       </section>
+      <MineruSection state={state} />
       {state.errors.length > 0 && <ul className="theme-errors" role="alert">{state.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
     </div>
   </dialog>;
+}
+
+function MineruSection({ state }: { state: SettingsState }) {
+  const t = useTranslation();
+  const [key, setKey] = useState(state.preferences.mineruKey);
+  const [reveal, setReveal] = useState(false);
+  // The saved key is authoritative: a refresh or a failed save rolls the field back to it.
+  useEffect(() => { setKey(state.preferences.mineruKey); }, [state.preferences.mineruKey]);
+  const saved = state.preferences.mineruKey;
+  const hint = 'mineru-key-hint';
+
+  function commit() {
+    const next = key.trim();
+    if (next !== saved) void state.update({ mineruKey: next });
+  }
+
+  return <section className="import-settings" aria-labelledby="import-title">
+    <h3 id="import-title"><KeyRound size={16} aria-hidden="true" />{t('mineru')}</h3>
+    <div className="setting-row">
+      <label htmlFor="settings-mineru-key">{t('mineruKey')}</label>
+      <div className="key-field">
+        <input id="settings-mineru-key" type={reveal ? 'text' : 'password'} value={key} disabled={state.busy}
+          autoComplete="off" spellCheck={false} aria-describedby={hint}
+          onChange={(event) => setKey(event.target.value)} onBlur={commit}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit(); } }} />
+        <button type="button" className="icon-button" title={t(reveal ? 'hideKey' : 'showKey')}
+          aria-label={t(reveal ? 'hideKey' : 'showKey')} disabled={state.busy} onClick={() => setReveal(!reveal)}>
+          {reveal ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+        </button>
+      </div>
+    </div>
+    <label className="setting-check">
+      <input type="checkbox" checked={state.preferences.mineruEnabled}
+        disabled={state.busy || (!saved && !state.preferences.mineruEnabled)}
+        onChange={(event) => void state.update({ mineruEnabled: event.target.checked })} />
+      <span>{t('mineruEnabled')}</span>
+    </label>
+    {!saved && <p className="settings-note">{t('mineruKeyRequired')}</p>}
+    <p className="settings-note" id={hint}>{t('mineruKeyHint')}</p>
+    <button type="button" className="settings-link" onClick={() => {
+      void invoke('open_external', { url: 'https://mineru.net/apiManage/docs' }).catch(() => {});
+    }}><ExternalLink size={14} aria-hidden="true" />{t('mineruDocs')}</button>
+  </section>;
 }
