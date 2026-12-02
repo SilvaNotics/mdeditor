@@ -567,7 +567,7 @@ function App({ settings }: { settings: SettingsState }) {
     if (working) return;
     setWorking(true);
     setFileError('');
-    setImportProgress({ stage: 'uploading', extractedPages: 0, totalPages: 0 });
+    setImportProgress({ stage: 'preparing', extractedPages: 0, totalPages: 0 });
     const unlisten = await listen<{ stage: string; extractedPages: number; totalPages: number }>('import-progress', (event) => {
       setImportProgress(event.payload);
     });
@@ -1105,7 +1105,9 @@ function App({ settings }: { settings: SettingsState }) {
         {notice && <div className="banner notice" role="status"><Check size={16} aria-hidden="true" />
           <span>{notice}</span><button className="icon-button" onClick={() => setNotice('')} aria-label={t('dismissError')}><X size={15} aria-hidden="true" /></button></div>}
         {importProgress && <div className="banner notice" role="status">
-          <span>{t(importProgress.stage === 'uploading' ? 'importUploading'
+          <span>{t(importProgress.stage === 'preparing' ? 'importPreparing'
+            : importProgress.stage === 'uploading' ? 'importUploading'
+            : importProgress.stage === 'reading' ? 'importReading'
             : importProgress.stage === 'downloading' ? 'importDownloading' : 'importProcessing')}</span>
           {importProgress.totalPages > 0 && <span>{t('importPages', { done: importProgress.extractedPages, total: importProgress.totalPages })}</span>}
         </div>}

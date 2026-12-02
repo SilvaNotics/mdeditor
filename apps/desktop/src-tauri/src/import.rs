@@ -54,7 +54,7 @@ pub fn import(
             ));
         }
         progress(Progress {
-            stage: "converting",
+            stage: "reading",
             extracted_pages: 0,
             total_pages: 0,
         });

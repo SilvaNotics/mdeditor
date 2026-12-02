@@ -1,14 +1,21 @@
 # Changelog
 
+## v0.5.1 — 2026-12-02
+
+- Imported EPUB notes now keep their figures. Pictures referenced by the EPUB's chapters are copied into a `<note>-images` folder beside the note and the Markdown links are retargeted, so the import no longer leaves dead image references. Pandoc is used automatically when it is installed, with the built-in reader as the fallback.
+- Accept the Markdown file wherever a MinerU result archive puts it, and copy every picture the archive contains, including pictures stored next to the Markdown and pictures inside `images/`. Imported pictures are written as binary data, so an archive containing PNG bytes no longer fails with "Expected valid UTF-8".
+- The import banner now names what is actually happening: a local EPUB shows a conversion message instead of "MinerU is converting the document", and preparation has its own label.
+- Display math with a scrollbar shows the arrow cursor again; the scrollbar had inherited the text I-beam.
+- Print the PDF in the light palette. The editor's dark `color-scheme` also painted the print canvas, so every A4 margin came out as a black frame around the white body; the print stylesheet now forces a light scheme and the light palette, so the page is white with dark text and 20 mm margins whatever theme is active.
+
 ## v0.5.0 — 2026-12-02
 
 - Export the active tab as PDF, EPUB, or Word from a submenu in the editor's right-click menu and from **File → Export**. Word and EPUB are written straight from the note's Markdown; PDF is printed from the reading view so themes and Chinese text survive, using WebView2's `PrintToPdf` on Windows and the system print dialog elsewhere. Both PDF pages and EPUB chapters keep generous white margins around the text. Local images are embedded and remote ones are counted in the notice.
 - Complete the editor's right-click menu: **Cut**, **Copy**, **Paste**, **Insert** (headings, quotes, lists, tasks, code, divider, link, image, and a mail-client-style table grid with a custom-size form), **Format** (ticks the selection's current format and swaps block formats instead of stacking them), and **Export**. The menu is only available while editing; the file tree keeps its own menu.
-- Import PDF, Word, and EPUB through **File → Import**. PDF and Word use the MinerU API — upload a file, poll the batch task, and take `full.md` from the result archive — with progress in the document pane; EPUB is converted locally so it never leaves the machine (Pandoc is used when installed, otherwise the built-in reader). Imported notes land in the focused folder, or in a draft tab when no folder is open. Pictures from the MinerU archive and from an EPUB's chapters are written to a `<note>-images` folder beside the note and the Markdown references are retargeted, so imported notes show their figures instead of dead links; the file tree re-lists the folder as soon as the import lands.
+- Import PDF, Word, and EPUB through **File → Import**. PDF and Word use the MinerU API — upload a file, poll the batch task, and take `full.md` from the result archive — with progress in the document pane; EPUB is converted locally so it never leaves the machine. Imported notes land in the focused folder, or in a draft tab when no folder is open.
 - Add **Settings → Import** for the MinerU token and the enable switch. The token is stored in `settings.json`; enabling requires a non-empty token.
 - Disable the WebView2 default context menu and suppress browser context menus elsewhere, so native menus no longer appear behind the app's own.
 - Keep table-size grids, submenus, and print-only output inside the CSP-safe stylesheet; the PDF render root is a plain element outside the app shell.
-- Print the PDF in the light palette. The editor's dark `color-scheme` also painted the print canvas, so every A4 margin came out as a black frame around the white body; the print stylesheet now forces a light scheme and the light palette, so the page is white with dark text and 20 mm margins whatever theme is active.
 
 ## v0.4.3 — 2026-12-02
 
