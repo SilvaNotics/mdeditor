@@ -103,8 +103,13 @@ pub fn argument_path(arguments: &[String]) -> Option<PathBuf> {
 }
 
 pub fn write(path: &Path, text: &str) -> Result<(), String> {
+    write_bytes(path, text.as_bytes())
+}
+
+/// Writes raw bytes (imported images) through the same C core path as documents.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let path = file_path(path)?;
-    check(unsafe { mdeditor_write_file(path.as_ptr(), text.as_ptr().cast(), text.len()) })
+    check(unsafe { mdeditor_write_file(path.as_ptr(), bytes.as_ptr().cast(), bytes.len()) })
 }
 
 /// Reads the editor session file. The C core enforces the regular-file, UTF-8 and size rules.

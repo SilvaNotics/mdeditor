@@ -576,8 +576,12 @@ function App({ settings }: { settings: SettingsState }) {
         folder: importFolder.current,
       });
       if (!result) return;
-      if (result.file) openTab({ file: result.file, text: result.markdown }, false);
-      else draft(result.title, result.markdown);
+      if (result.file) {
+        openTab({ file: result.file, text: result.markdown }, false);
+        // The Rust side wrote the note (and its image folder) straight to disk, so the tree has to
+        // re-list the folder or the imported document only exists as a tab.
+        bumpRefresh();
+      } else draft(result.title, result.markdown);
       setNotice(t('importDone', { name: result.title }));
     } catch (error) {
       const raw = error as { code?: string; message?: string } | string;

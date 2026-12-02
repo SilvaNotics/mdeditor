@@ -32,6 +32,22 @@ pub struct Progress {
     pub total_pages: u64,
 }
 
+/// One image lifted out of the result archive. `name` is the path inside the archive; MinerU has
+/// shipped both `images/<hash>.jpg` and flat `<hash>.jpg` siblings of `full.md`, so the caller
+/// matches the Markdown references against both the full path and the file name.
+#[derive(Debug)]
+pub struct ArchiveImage {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The converted note and every picture found in the result archive.
+#[derive(Debug)]
+pub struct Archive {
+    pub markdown: String,
+    pub images: Vec<ArchiveImage>,
+}
+
 /// One document converted by MinerU. `html` documents (an EPUB converted to one HTML file) use the
 /// MinerU-HTML model, which returns Markdown only.
 pub fn extract(
@@ -40,7 +56,7 @@ pub fn extract(
     bytes: &[u8],
     html: bool,
     progress: &mut dyn FnMut(Progress),
-) -> Result<String, ImportError> {
+) -> Result<Archive, ImportError> {
     if bytes.is_empty() {
         return Err(ImportError::new("unsupported", "The file is empty"));
     }
@@ -216,34 +232,58 @@ fn download(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>, Im
     Ok(bytes)
 }
 
-/// The result archive holds `full.md` plus the extracted images; only the Markdown is used, and
-/// image references stay relative to a folder this application does not create.
-fn markdown_from_zip(bytes: &[u8]) -> Result<String, ImportError> {
+/// The result archive holds `full.md` plus pictures and JSON. MinerU has used both an `images/`
+/// folder and flat `<hash>.jpg` siblings of `full.md`, so every image entry is collected wherever it
+/// sits; the caller rewrites the Markdown references to the folder it creates in the workspace.
+fn markdown_from_zip(bytes: &[u8]) -> Result<Archive, ImportError> {
+    const MAX_IMAGE: u64 = 16 * 1024 * 1024;
+    const MAX_IMAGES: usize = 500;
+    const IMAGE_SUFFIXES: [&str; 8] = [
+        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+    ];
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| ImportError::new("rejected", error.to_string()))?;
-    let index = (0..archive.len()).find(|index| {
-        archive
-            .by_index(*index)
-            .ok()
-            .and_then(|file| file.name().ok().map(|name| name.into_owned()))
-            .is_some_and(|name| name.ends_with("full.md"))
-    });
-    let Some(index) = index else {
-        return Err(ImportError::new(
-            "rejected",
-            "The result contains no Markdown",
-        ));
-    };
-    let mut file = archive
-        .by_index(index)
-        .map_err(|error| ImportError::new("rejected", error.to_string()))?;
-    let mut markdown = String::new();
-    file.read_to_string(&mut markdown)
-        .map_err(|error| ImportError::new("rejected", error.to_string()))?;
+    let mut markdown = None;
+    let mut images = Vec::new();
+    for index in 0..archive.len() {
+        let mut file = archive
+            .by_index(index)
+            .map_err(|error| ImportError::new("rejected", error.to_string()))?;
+        let name = match file.name() {
+            Ok(name) => name.into_owned(),
+            Err(_) => continue,
+        };
+        if name.ends_with("full.md") {
+            let mut text = String::new();
+            file.read_to_string(&mut text)
+                .map_err(|error| ImportError::new("rejected", error.to_string()))?;
+            markdown = Some(text);
+            continue;
+        }
+        let name = name.trim_start_matches("./").to_owned();
+        let lower = name.to_ascii_lowercase();
+        if name.is_empty()
+            || !IMAGE_SUFFIXES.iter().any(|suffix| lower.ends_with(suffix))
+            || images.len() >= MAX_IMAGES
+        {
+            continue;
+        }
+        let mut data = Vec::new();
+        file.by_ref()
+            .take(MAX_IMAGE + 1)
+            .read_to_end(&mut data)
+            .map_err(|error| ImportError::new("rejected", error.to_string()))?;
+        if data.is_empty() || data.len() as u64 > MAX_IMAGE {
+            continue;
+        }
+        images.push(ArchiveImage { name, bytes: data });
+    }
+    let markdown =
+        markdown.ok_or_else(|| ImportError::new("rejected", "The result contains no Markdown"))?;
     if markdown.trim().is_empty() {
         return Err(ImportError::new("rejected", "The converted note is empty"));
     }
-    Ok(markdown)
+    Ok(Archive { markdown, images })
 }
 
 fn network(error: reqwest::Error) -> ImportError {
@@ -308,12 +348,22 @@ mod tests {
     }
 
     #[test]
-    fn reads_full_markdown_from_the_result_archive() {
+    fn reads_markdown_and_images_from_the_result_archive() {
         let bytes = zip_with(&[
-            ("anything/full.md", "# Title\n\nBody"),
-            ("anything/images/a.png", "png"),
+            ("anything/full.md", "# Title\n\n![](images/a.png)"),
+            ("anything/images/a.png", "png-bytes"),
+            ("anything/images/nested/b.jpg", "jpg-bytes"),
+            // MinerU has also returned screenshots as siblings of full.md.
+            ("anything/table_1.jpg", "flat-bytes"),
+            ("anything/content_list.json", "{}"),
         ]);
-        assert_eq!(markdown_from_zip(&bytes).unwrap(), "# Title\n\nBody");
+        let archive = markdown_from_zip(&bytes).unwrap();
+        assert_eq!(archive.markdown, "# Title\n\n![](images/a.png)");
+        assert_eq!(archive.images.len(), 3);
+        assert_eq!(archive.images[0].name, "anything/images/a.png");
+        assert_eq!(archive.images[0].bytes, b"png-bytes");
+        assert_eq!(archive.images[1].name, "anything/images/nested/b.jpg");
+        assert_eq!(archive.images[2].name, "anything/table_1.jpg");
     }
 
     #[test]
@@ -337,13 +387,15 @@ mod tests {
             .into_owned();
         let mut stages = Vec::new();
         let html = std::env::var("MINERU_HTML").is_ok();
-        let markdown = extract(&key, &name, &bytes, html, &mut |progress| {
+        let archive = extract(&key, &name, &bytes, html, &mut |progress| {
             stages.push(progress.stage)
         })
         .expect("MinerU conversion");
+        let super::Archive { markdown, images } = archive;
         println!(
-            "stages={stages:?} chars={} head={}",
+            "stages={stages:?} chars={} images={} head={}",
             markdown.chars().count(),
+            images.len(),
             markdown.chars().take(60).collect::<String>()
         );
         assert!(markdown.contains("MinerU"));
