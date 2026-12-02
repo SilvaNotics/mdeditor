@@ -6,11 +6,21 @@ use zip::ZipArchive;
 
 const MAX_EPUB: usize = 100 * 1024 * 1024;
 const MAX_ENTRY: usize = 16 * 1024 * 1024;
+const MAX_IMAGE: usize = 16 * 1024 * 1024;
+const MAX_IMAGES: usize = 500;
 const MAX_CHAPTERS: usize = 2000;
+
+/// A book flattened into Markdown plus the pictures it referenced. Names are relative to a
+/// synthetic `images/` folder so the importer can treat EPUB and MinerU results the same way.
+pub struct Book {
+    pub markdown: String,
+    pub images: Vec<(String, Vec<u8>)>,
+}
 
 /// Converts an EPUB into one Markdown document locally. MinerU does not accept EPUB uploads, and a
 /// book is mostly XHTML, so the spine is read in order and each chapter is translated as HTML.
-pub fn convert(bytes: &[u8]) -> Result<String, String> {
+/// Pictures are pulled out of the archive and their `src` rewritten to `images/<file>`.
+pub fn convert(bytes: &[u8]) -> Result<Book, String> {
     if bytes.len() > MAX_EPUB {
         return Err("The EPUB is larger than 100 MB".into());
     }
@@ -50,6 +60,9 @@ pub fn convert(bytes: &[u8]) -> Result<String, String> {
         );
     }
     let mut chapters: Vec<String> = Vec::new();
+    let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut referenced: std::collections::HashMap<String, Vec<u8>> =
+        std::collections::HashMap::new();
     for item in opf
         .descendants()
         .filter(|node| node.has_tag_name("itemref"))
@@ -65,6 +78,14 @@ pub fn convert(bytes: &[u8]) -> Result<String, String> {
             continue;
         };
         if let Ok(Some(html)) = read(&mut archive, &names, &path) {
+            let html = rewrite_images(
+                &html,
+                &path,
+                &mut archive,
+                &names,
+                &mut images,
+                &mut referenced,
+            );
             chapters.push(html_to_markdown(&html));
         }
     }
@@ -75,6 +96,14 @@ pub fn convert(bytes: &[u8]) -> Result<String, String> {
                 continue;
             }
             if let Ok(Some(html)) = read(&mut archive, &names, name) {
+                let html = rewrite_images(
+                    &html,
+                    name,
+                    &mut archive,
+                    &names,
+                    &mut images,
+                    &mut referenced,
+                );
                 chapters.push(html_to_markdown(&html));
             }
             if chapters.len() >= MAX_CHAPTERS {
@@ -91,7 +120,196 @@ pub fn convert(bytes: &[u8]) -> Result<String, String> {
     if markdown.trim().is_empty() {
         return Err("The EPUB contains no readable text".into());
     }
-    Ok(markdown)
+    Ok(Book { markdown, images })
+}
+
+/// Finds every `<img src>` in a chapter, resolves the file inside the archive, flattens it to
+/// `images/<basename>` and returns the rewritten HTML. Missing pictures are left untouched so a
+/// reader can still see the original reference.
+fn rewrite_images(
+    html: &str,
+    chapter: &str,
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    names: &[String],
+    images: &mut Vec<(String, Vec<u8>)>,
+    referenced: &mut std::collections::HashMap<String, Vec<u8>>,
+) -> String {
+    let directory = chapter.rsplit_once('/').map(|(base, _)| base).unwrap_or("");
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut cursor = 0usize;
+    while let Some(offset) = lower[cursor..].find("<img") {
+        let start = cursor + offset;
+        let Some(end) = tag_end(html, start) else {
+            break;
+        };
+        let tag = &html[start..end];
+        out.push_str(&html[cursor..start]);
+        out.push_str(&replace_source(
+            tag, directory, archive, names, images, referenced,
+        ));
+        cursor = end;
+    }
+    out.push_str(&html[cursor..]);
+    out
+}
+
+fn tag_end(html: &str, start: usize) -> Option<usize> {
+    let bytes = html.as_bytes();
+    let mut quote = 0u8;
+    for (offset, byte) in bytes.iter().enumerate().skip(start) {
+        match *byte {
+            b'"' | b'\'' if quote == 0 => quote = *byte,
+            b'"' | b'\'' if quote == *byte => quote = 0,
+            b'>' if quote == 0 => return Some(offset + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn replace_source(
+    tag: &str,
+    directory: &str,
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    names: &[String],
+    images: &mut Vec<(String, Vec<u8>)>,
+    referenced: &mut std::collections::HashMap<String, Vec<u8>>,
+) -> String {
+    let lower = tag.to_ascii_lowercase();
+    let Some(mut index) = lower.find("src") else {
+        return tag.to_owned();
+    };
+    index += 3;
+    while lower[index..]
+        .chars()
+        .next()
+        .is_some_and(char::is_whitespace)
+    {
+        index += 1;
+    }
+    if !lower[index..].starts_with('=') {
+        return tag.to_owned();
+    }
+    index += 1;
+    while lower[index..]
+        .chars()
+        .next()
+        .is_some_and(char::is_whitespace)
+    {
+        index += 1;
+    }
+    let Some(quote) = tag[index..]
+        .chars()
+        .next()
+        .filter(|c| *c == '"' || *c == '\'')
+    else {
+        return tag.to_owned();
+    };
+    let value_start = index + quote.len_utf8();
+    let Some(close) = tag[value_start..].find(quote) else {
+        return tag.to_owned();
+    };
+    let value = &tag[value_start..value_start + close];
+    let Some(path) = join(directory, value) else {
+        return tag.to_owned();
+    };
+    let Some(bytes) = read_bytes(archive, names, &path) else {
+        return tag.to_owned();
+    };
+    if images.len() >= MAX_IMAGES {
+        return tag.to_owned();
+    }
+    let Some(name) = image_name(value) else {
+        return tag.to_owned();
+    };
+    let target = unique_name(&format!("images/{name}"), &bytes, referenced);
+    if !referenced.contains_key(&target) {
+        referenced.insert(target.clone(), bytes.clone());
+        images.push((target.clone(), bytes));
+    }
+    format!(
+        "{}{}{}",
+        &tag[..value_start],
+        target,
+        &tag[value_start + close..]
+    )
+}
+
+fn image_name(value: &str) -> Option<String> {
+    let value = value.split(['?', '#']).next().unwrap_or_default();
+    let decoded = decode_percent(value);
+    let base = decoded.rsplit('/').next().unwrap_or(&decoded);
+    let mut name: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if name.is_empty() || name.starts_with('.') {
+        return None;
+    }
+    if !name.contains('.') {
+        name.push_str(".png");
+    }
+    Some(name)
+}
+
+fn unique_name(
+    target: &str,
+    bytes: &[u8],
+    existing: &std::collections::HashMap<String, Vec<u8>>,
+) -> String {
+    match existing.get(target) {
+        None => target.to_owned(),
+        Some(known) if known == bytes => target.to_owned(),
+        Some(_) => {
+            let (stem, extension) = target.rsplit_once('.').unwrap_or((target, ""));
+            let mut counter = 2;
+            loop {
+                let candidate = if extension.is_empty() {
+                    format!("{stem}-{counter}")
+                } else {
+                    format!("{stem}-{counter}.{extension}")
+                };
+                if !existing.contains_key(&candidate) {
+                    return candidate;
+                }
+                counter += 1;
+            }
+        }
+    }
+}
+
+fn read_bytes(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    names: &[String],
+    path: &str,
+) -> Option<Vec<u8>> {
+    let name = names.iter().find(|name| name.eq_ignore_ascii_case(path))?;
+    if !is_image_path(name) {
+        return None;
+    }
+    let file = archive.by_name(name).ok()?;
+    if file.size() as usize > MAX_IMAGE {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_IMAGE as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() <= MAX_IMAGE).then_some(bytes)
+}
+
+fn is_image_path(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
 }
 
 fn is_html(media: &str) -> bool {
@@ -330,11 +548,39 @@ mod tests {
             ("OEBPS/ch1.xhtml", "<html><head><title>Ignored</title></head><body><h1>One</h1><p>First</p></body></html>"),
             ("OEBPS/ch 2.xhtml", "<html><body><h1>Two</h1><p>Second</p></body></html>"),
         ]);
-        let markdown = convert(&bytes).unwrap();
+        let markdown = convert(&bytes).unwrap().markdown;
         assert!(markdown.starts_with("# Two"), "{markdown}");
         assert!(markdown.contains("# One"));
         assert!(markdown.contains("Second"));
         assert!(!markdown.contains("Ignored"));
+    }
+
+    #[test]
+    fn pulls_pictures_out_of_chapters() {
+        let bytes = epub(&[
+            (
+                "META-INF/container.xml",
+                r#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#,
+            ),
+            (
+                "OEBPS/content.opf",
+                r#"<package><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/><item id="i1" href="images/pic.png" media-type="image/png"/></manifest><spine><itemref idref="c1"/></spine></package>"#,
+            ),
+            (
+                "OEBPS/ch1.xhtml",
+                r#"<html><body><p>See the picture</p><img src="images/pic.png" alt="pic"/></body></html>"#,
+            ),
+            ("OEBPS/images/pic.png", "not-really-a-png"),
+        ]);
+        let book = convert(&bytes).unwrap();
+        assert!(
+            book.markdown.contains("images/pic.png"),
+            "{}",
+            book.markdown
+        );
+        assert_eq!(book.images.len(), 1);
+        assert_eq!(book.images[0].0, "images/pic.png");
+        assert_eq!(book.images[0].1, b"not-really-a-png");
     }
 
     #[test]

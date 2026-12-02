@@ -392,4 +392,52 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn word_keeps_a_picture() {
+        // A 1×1 transparent PNG, so the Word package really has to embed an image part.
+        const PNG: &[u8] = &[
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R',
+            0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0a, b'I',
+            b'D', b'A', b'T', 0x78, 0x9c, 0x63, 0, 0, 0, 2, 0, 1, 0x48, 0x05, 0x41, 0, 0, 0, 0, 0,
+            b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82,
+        ];
+        let dir = std::env::temp_dir().join(format!(
+            "mdeditor-word-image-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("pic.png"), PNG).unwrap();
+        let markdown = "# 图片\n\n![图](pic.png)\n";
+        let resources = vec![HtmlImageResource {
+            source: "pic.png",
+            bytes: PNG,
+            filename: "pic.png",
+        }];
+        let read = Document::from_markdown_with_options(markdown, None, &resources).unwrap();
+        let mut document = read.document;
+        let docx = dir.join("note.docx");
+        document.save(&docx).unwrap();
+
+        let file = std::fs::File::open(&docx).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let media = (0..archive.len()).any(|index| {
+            archive
+                .by_index(index)
+                .map(|entry| {
+                    entry
+                        .name()
+                        .map(|name| name.into_owned())
+                        .unwrap_or_default()
+                        .starts_with("word/media/")
+                })
+                .unwrap_or(false)
+        });
+        assert!(media, "the Word package contains no embedded picture");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

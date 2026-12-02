@@ -58,9 +58,14 @@ pub fn import(
             extracted_pages: 0,
             total_pages: 0,
         });
+        let book = epub::convert(&bytes).map_err(|error| ImportError::new("rejected", error))?;
         Archive {
-            markdown: epub::convert(&bytes).map_err(|error| ImportError::new("rejected", error))?,
-            images: Vec::new(),
+            markdown: book.markdown,
+            images: book
+                .images
+                .into_iter()
+                .map(|(name, bytes)| ArchiveImage { name, bytes })
+                .collect(),
         }
     } else {
         let config = app_config(app).map_err(|error| ImportError::new("rejected", error))?;
