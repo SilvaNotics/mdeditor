@@ -232,7 +232,7 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 .rendered th, .rendered td { border: 1px solid var(--border); padding: .3rem .55rem; }
 .rendered blockquote { margin-inline: 0; color: var(--muted); border-inline-start: 3px solid var(--border); padding-inline-start: 1rem; }
 .rendered hr { border: 0; border-top: 1px solid var(--border); }
-.rendered .katex-display { overflow: auto hidden; padding: .2rem; }
+.rendered .katex-display { overflow: auto hidden; padding: .2rem; cursor: default; }
 .preview-error, .image-placeholder { color: var(--error); overflow-wrap: anywhere; }
 .editor-host[data-mode="live"] .cm-scroller { font-family: inherit; font-size: 1rem; }
 .editor-host[data-mode="live"] .cm-content { padding: 1rem clamp(1rem, 5vw, 3rem) 2.5rem; max-width: 58rem; margin-inline: auto; /* CodeMirror makes the content flex-shrink:0, so a narrow pane left it wider than the viewport and the whole editor scrolled sideways. */ flex-shrink: 1; min-width: 0; }
@@ -265,7 +265,7 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
    below the widget then lands a line too late. */
 .live-widget-block { padding-block: .3rem; }
 .live-widget img { vertical-align: middle; max-width: 100%; }
-.live-widget .katex-display { margin: .35em 0; }
+.live-widget .katex-display { margin: .35em 0; cursor: default; }
 
 .reading { max-width: 45rem; font-size: 1rem; line-height: 1.75; }
 .editor-host[data-mode="live"] .cm-content { max-width: 51rem; padding-block-start: 1.8rem; }
