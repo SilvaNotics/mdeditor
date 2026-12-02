@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(mdeditor VERSION 0.3.5 LANGUAGES C)
+project(mdeditor VERSION 0.4.2 LANGUAGES C)
 
 include(FetchContent)
 include(GNUInstallDirs)
@@ -20,6 +20,14 @@ add_library(mdeditor_core STATIC
     "${md4c_SOURCE_DIR}/src/entity.c")
 target_compile_features(mdeditor_core PUBLIC c_std_17)
 set_target_properties(mdeditor_core PROPERTIES C_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
+# C only warns when a `char *` is passed where a `wchar_t *` is expected, and the result is a
+# garbage path at runtime rather than a failed build. That is exactly how every delete broke on
+# Windows while the Linux build and its tests stayed green, so the diagnostic is fatal here.
+if(MSVC)
+    target_compile_options(mdeditor_core PRIVATE /we4133)
+else()
+    target_compile_options(mdeditor_core PRIVATE -Werror=incompatible-pointer-types)
+endif()
 target_include_directories(mdeditor_core PUBLIC
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"

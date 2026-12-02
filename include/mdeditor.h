@@ -44,6 +44,20 @@ int mdeditor_open_argument(int argc, const char *const *argv, char *path, size_t
  * like document writes; reads accept only regular UTF-8 JSON up to MDEDITOR_MAX_SESSION_BYTES. */
 int mdeditor_session_read(const char *path, mdeditor_buffer *out);
 int mdeditor_session_write(const char *path, const char *data, size_t len);
+/* Workspace operations used by the file tree. Paths are NUL-terminated UTF-8.
+ * - mdeditor_create_file creates an empty regular file and fails when the path already exists.
+ * - mdeditor_create_directory fails when the path already exists.
+ * - mdeditor_remove removes a file, or a directory together with everything inside it. A symbolic
+ *   link is removed itself and never followed, so a link cannot delete what it points at.
+ * - mdeditor_rename moves `from` to `to` and fails when `to` already exists.
+ * - mdeditor_copy_file copies a regular file up to MDEDITOR_MAX_DOCUMENT_BYTES and fails when
+ *   `to` exists. It is used for files dropped onto the tree from the system file manager.
+ * Each returns MDEDITOR_OK, MDEDITOR_ARGUMENT, MDEDITOR_IO or MDEDITOR_LIMIT. */
+int mdeditor_create_file(const char *path);
+int mdeditor_create_directory(const char *path);
+int mdeditor_remove(const char *path);
+int mdeditor_rename(const char *from, const char *to);
+int mdeditor_copy_file(const char *from, const char *to);
 /* Preview output can contain untrusted raw HTML and must be sanitized before display.
  * With preview set to zero, source HTML is escaped. */
 int mdeditor_render(const char *data, size_t len, int preview, mdeditor_buffer *out);

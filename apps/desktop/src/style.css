@@ -125,7 +125,25 @@ svg { flex: none; }
 .tree-folder[aria-expanded="true"] .tree-chevron { transform: rotate(90deg); }
 .tree-item[aria-current] { color: var(--accent); background: var(--panel); font-weight: 600; }
 .tree-item[aria-current] svg { color: inherit; }
+/* The branch the header buttons act on, and the branch a dragged row would land in. */
+.tree-item[data-selected="true"] { background: var(--hover); }
+.tree-item[data-drop-target="true"] { outline: 1px dashed var(--accent); outline-offset: -1px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tree-item[draggable="true"] { cursor: default; }
+/* Moving a row: the source dims, the branch under the pointer is outlined, and the text stops
+   selecting itself while the pointer is held. */
+.file-tree[data-dragging="true"], .file-tree[data-dragging="true"] * { user-select: none; cursor: grabbing; }
+.tree-item[data-dragging="true"] { opacity: .45; }
+.tree-editor { display: flex; align-items: center; gap: .45rem; height: 1.85rem; margin-block: .12rem; padding: .15rem .45rem .15rem 1.5rem; color: var(--muted); }
+.tree-editor input { flex: 1; min-width: 0; height: 100%; padding: 0 .3rem; color: var(--text); background: var(--background); border: 1px solid var(--accent); border-radius: .3rem; font: inherit; }
 .tree-hint { color: var(--muted); font-size: .77rem; margin: .4rem .55rem; }
+
+/* A right-click menu is positioned at the pointer instead of anchored to a trigger. */
+.context-menu { position: fixed; z-index: 40; display: grid; min-width: 11rem; padding: .3rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); box-shadow: 0 .55rem 1.7rem rgb(0 0 0 / 22%); }
+.context-menu button { display: flex; align-items: center; gap: .45rem; width: 100%; padding: .35rem .45rem; border: 0; border-radius: .3rem; background: transparent; text-align: start; white-space: nowrap; }
+.context-menu button:hover:not(:disabled) { background: var(--hover); }
+.context-menu button[data-danger="true"] { color: var(--error); }
+button.danger { color: var(--on-accent); background: var(--error); border-color: var(--error); }
+button.danger:hover:not(:disabled) { background: var(--error); filter: brightness(1.08); }
 
 .workspace { grid-area: work; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; position: relative; background: var(--surface); }
 .app[data-outline="true"] .workspace { grid-template-columns: minmax(0, 1fr) var(--outline-width); }

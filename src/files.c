@@ -116,11 +116,268 @@ static int write_atomic(const char *path, const char *data, size_t len)
     free(wide);
     return ok ? MDEDITOR_OK : MDEDITOR_IO;
 }
+
+// ── Workspace operations: create, remove, rename and copy ────────────────────
+// They live in the core rather than the bridge because the same rules apply to every path the
+// editor touches: UTF-8 names, never following a symbolic link, and refusing instead of silently
+// replacing an existing destination.
+
+static int create_directory(const char *path)
+{
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return MDEDITOR_IO;
+    int ok = CreateDirectoryW(wide, NULL) != 0;
+    free(wide);
+    return ok ? MDEDITOR_OK : MDEDITOR_IO;
+}
+
+static int remove_tree(const wchar_t *path)
+{
+    DWORD attributes = GetFileAttributesW(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+        return MDEDITOR_IO;
+    // A reparse point is a junction or a symlink: remove the link itself and never walk into it,
+    // or deleting a link inside the workspace would delete a directory elsewhere.
+    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        if (DeleteFileW(path) || RemoveDirectoryW(path))
+            return MDEDITOR_OK;
+        // A note synced from another program can carry the read-only attribute, which DeleteFileW
+        // refuses. Clear it and try once more rather than failing the delete the user asked for.
+        if ((attributes & FILE_ATTRIBUTE_READONLY) &&
+            SetFileAttributesW(path, attributes & ~FILE_ATTRIBUTE_READONLY) &&
+            (DeleteFileW(path) || RemoveDirectoryW(path)))
+            return MDEDITOR_OK;
+        return MDEDITOR_IO;
+    }
+    size_t length = wcslen(path);
+    wchar_t *pattern = malloc((length + 3) * sizeof(wchar_t));
+    if (!pattern)
+        return MDEDITOR_MEMORY;
+    wmemcpy(pattern, path, length);
+    pattern[length] = L'\\';
+    pattern[length + 1] = L'*';
+    pattern[length + 2] = L'\0';
+    WIN32_FIND_DATAW data;
+    HANDLE find = FindFirstFileW(pattern, &data);
+    free(pattern);
+    if (find == INVALID_HANDLE_VALUE)
+        return MDEDITOR_IO;
+    int status = MDEDITOR_OK;
+    do {
+        if (wcscmp(data.cFileName, L".") == 0 || wcscmp(data.cFileName, L"..") == 0)
+            continue;
+        size_t name_length = wcslen(data.cFileName);
+        wchar_t *child = malloc((length + 1 + name_length + 1) * sizeof(wchar_t));
+        if (!child) {
+            status = MDEDITOR_MEMORY;
+            break;
+        }
+        wmemcpy(child, path, length);
+        child[length] = L'\\';
+        wmemcpy(child + length + 1, data.cFileName, name_length + 1);
+        status = remove_tree(child);
+        free(child);
+        if (status != MDEDITOR_OK)
+            break;
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+    if (status == MDEDITOR_OK && !RemoveDirectoryW(path))
+        status = MDEDITOR_IO;
+    return status;
+}
+
+static int move_path(const char *from, const char *to)
+{
+    wchar_t *wide_from = wide_path(from);
+    wchar_t *wide_to = wide_path(to);
+    int status = MDEDITOR_IO;
+    // Without MOVEFILE_REPLACE_EXISTING, MoveFileExW refuses an existing destination, which is the
+    // rule here: a rename never destroys the file that was already there.
+    if (wide_from && wide_to && MoveFileExW(wide_from, wide_to, 0))
+        status = MDEDITOR_OK;
+    free(wide_from);
+    free(wide_to);
+    return status;
+}
+
+static int create_file_exclusive(const char *path)
+{
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return MDEDITOR_IO;
+    HANDLE file = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    free(wide);
+    if (file == INVALID_HANDLE_VALUE)
+        return MDEDITOR_IO;
+    return CloseHandle(file) ? MDEDITOR_OK : MDEDITOR_IO;
+}
+
+static int copy_file(const char *from, const char *to)
+{
+    wchar_t *wide_from = wide_path(from);
+    wchar_t *wide_to = wide_path(to);
+    int status = MDEDITOR_IO;
+    if (wide_from && wide_to) {
+        HANDLE source = CreateFileW(wide_from, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                                    FILE_ATTRIBUTE_NORMAL, NULL);        if (source != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER size;
+            if (GetFileType(source) == FILE_TYPE_DISK && GetFileSizeEx(source, &size)) {
+                if (size.QuadPart > MDEDITOR_MAX_DOCUMENT_BYTES) {
+                    status = MDEDITOR_LIMIT;
+                } else {
+                    HANDLE target = CreateFileW(wide_to, GENERIC_WRITE, 0, NULL, CREATE_NEW,
+                                                FILE_ATTRIBUTE_NORMAL, NULL);
+                    if (target != INVALID_HANDLE_VALUE) {
+                        char chunk[65536];
+                        DWORD count = 0;
+                        status = MDEDITOR_OK;
+                        while (ReadFile(source, chunk, sizeof chunk, &count, NULL) && count != 0) {
+                            DWORD written = 0;
+                            if (!WriteFile(target, chunk, count, &written, NULL) || written != count) {
+                                status = MDEDITOR_IO;
+                                break;
+                            }
+                        }
+                        if (status == MDEDITOR_OK && !FlushFileBuffers(target))
+                            status = MDEDITOR_IO;
+                        if (!CloseHandle(target))
+                            status = MDEDITOR_IO;
+                        if (status != MDEDITOR_OK)
+                            DeleteFileW(wide_to);
+                    }
+                }
+            }
+            CloseHandle(source);
+        }
+    }
+    free(wide_from);
+    free(wide_to);
+    return status;
+}
 #else
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+// ── Workspace operations: create, remove, rename and copy ────────────────────
+// The mode comes from the umask, like a document this editor creates; lstat is used throughout so
+// a symbolic link is removed itself instead of the directory it points at.
+
+static int create_directory(const char *path)
+{
+    return mkdir(path, 0777) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+}
+
+static int remove_tree(const char *path)
+{
+    struct stat info;
+    if (lstat(path, &info) != 0)
+        return MDEDITOR_IO;
+    if (!S_ISDIR(info.st_mode))
+        return unlink(path) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+    DIR *directory = opendir(path);
+    if (!directory)
+        return MDEDITOR_IO;
+    int status = MDEDITOR_OK;
+    struct dirent *entry;
+    while ((entry = readdir(directory)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+        size_t length = strlen(path);
+        size_t name_length = strlen(entry->d_name);
+        char *child = malloc(length + 1 + name_length + 1);
+        if (!child) {
+            status = MDEDITOR_MEMORY;
+            break;
+        }
+        memcpy(child, path, length);
+        child[length] = '/';
+        memcpy(child + length + 1, entry->d_name, name_length + 1);
+        status = remove_tree(child);
+        free(child);
+        if (status != MDEDITOR_OK)
+            break;
+    }
+    closedir(directory);
+    if (status == MDEDITOR_OK && rmdir(path) != 0)
+        status = MDEDITOR_IO;
+    return status;
+}
+
+static int move_path(const char *from, const char *to)
+{
+    struct stat info;
+    // rename(2) silently replaces an existing destination, so the check has to come first.
+    if (lstat(to, &info) == 0 || errno != ENOENT)
+        return MDEDITOR_IO;
+    return rename(from, to) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+}
+
+static int create_file_exclusive(const char *path)
+{
+    // O_EXCL is what makes "new file" safe: a name that appeared since the page checked is refused
+    // by the kernel instead of being replaced.
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (fd < 0)
+        return MDEDITOR_IO;
+    return close(fd) == 0 ? MDEDITOR_OK : MDEDITOR_IO;
+}
+
+static int copy_file(const char *from, const char *to)
+{
+    int source = open(from, O_RDONLY | O_CLOEXEC);
+    if (source < 0)
+        return MDEDITOR_IO;
+    struct stat info;
+    if (fstat(source, &info) != 0 || !S_ISREG(info.st_mode)) {
+        close(source);
+        return MDEDITOR_IO;
+    }
+    if (info.st_size > MDEDITOR_MAX_DOCUMENT_BYTES) {
+        close(source);
+        return MDEDITOR_LIMIT;
+    }
+    int target = open(to, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    if (target < 0) {
+        close(source);
+        return MDEDITOR_IO;
+    }
+    int status = MDEDITOR_OK;
+    char chunk[65536];
+    while (status == MDEDITOR_OK) {
+        ssize_t count = read(source, chunk, sizeof chunk);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0) {
+            status = MDEDITOR_IO;
+            break;
+        }
+        if (count == 0)
+            break;
+        ssize_t offset = 0;
+        while (offset < count) {
+            ssize_t written = write(target, chunk + offset, (size_t)(count - offset));
+            if (written < 0 && errno == EINTR)
+                continue;
+            if (written <= 0) {
+                status = MDEDITOR_IO;
+                break;
+            }
+            offset += written;
+        }
+    }
+    if (status == MDEDITOR_OK && fsync(target) != 0)
+        status = MDEDITOR_IO;
+    if (close(target) != 0)
+        status = MDEDITOR_IO;
+    close(source);
+    if (status != MDEDITOR_OK)
+        unlink(to);
+    return status;
+}
 
 static int open_read(const char *path, FILE **out)
 {
@@ -244,6 +501,53 @@ static int write_atomic(const char *path, const char *data, size_t len)
 static int valid_path(const char *path)
 {
     return path && *path && mdeditor_valid_utf8(path, strlen(path));
+}
+
+int mdeditor_create_file(const char *path)
+{
+    if (!valid_path(path))
+        return MDEDITOR_ARGUMENT;
+    return create_file_exclusive(path);
+}
+
+int mdeditor_create_directory(const char *path)
+{
+    if (!valid_path(path))
+        return MDEDITOR_ARGUMENT;
+    return create_directory(path);
+}
+
+int mdeditor_remove(const char *path)
+{
+    if (!valid_path(path))
+        return MDEDITOR_ARGUMENT;
+#ifdef _WIN32
+    // The recursive walk works on UTF-16 so it can build child paths without re-encoding. Passing
+    // the UTF-8 bytes straight in made every delete fail with a garbage path, so the conversion is
+    // explicit here and the helper is only ever called with a wide string.
+    wchar_t *wide = wide_path(path);
+    if (!wide)
+        return MDEDITOR_IO;
+    int status = remove_tree(wide);
+    free(wide);
+    return status;
+#else
+    return remove_tree(path);
+#endif
+}
+
+int mdeditor_rename(const char *from, const char *to)
+{
+    if (!valid_path(from) || !valid_path(to))
+        return MDEDITOR_ARGUMENT;
+    return move_path(from, to);
+}
+
+int mdeditor_copy_file(const char *from, const char *to)
+{
+    if (!valid_path(from) || !valid_path(to))
+        return MDEDITOR_ARGUMENT;
+    return copy_file(from, to);
 }
 
 static int regular_file(const char *path)

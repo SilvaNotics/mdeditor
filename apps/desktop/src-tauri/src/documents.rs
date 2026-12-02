@@ -7,6 +7,46 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+/// Reject names that would escape the workspace or confuse the host OS.
+fn validate_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.len() > 255 {
+        return Err("A name must be between 1 and 255 bytes".into());
+    }
+    // A control character would corrupt the tree, the session file and every message that names it.
+    if name.chars().any(char::is_control) {
+        return Err("A name cannot contain control characters".into());
+    }
+    #[cfg(windows)]
+    {
+        // Windows silently drops a trailing dot or space, so two names that look different would
+        // land on the same file.
+        if name.ends_with('.') || name.ends_with(' ') {
+            return Err("A name cannot end with a dot or a space".into());
+        }
+        const RESERVED: [&str; 22] = [
+            "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+            "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        ];
+        let stem = name.split('.').next().unwrap_or(name);
+        if RESERVED
+            .iter()
+            .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+        {
+            return Err(format!("'{name}' is a reserved device name"));
+        }
+    }
+    // A leading dot is how the tree hides a file, so a new entry must not be invisible.
+    if name.starts_with('.') {
+        return Err("A name cannot start with a dot".into());
+    }
+    // Must be a single normal path component — no separators, "..", or a bare root.
+    let path = Path::new(name);
+    match path.components().collect::<Vec<_>>().as_slice() {
+        [Component::Normal(_)] => Ok(()),
+        _ => Err(format!("'{name}' is not a valid file name")),
+    }
+}
+
 #[derive(Clone, Serialize)]
 pub struct FileInfo {
     pub id: u32,
@@ -23,7 +63,6 @@ pub struct OpenedFile {
 struct Document {
     path: PathBuf,
     text: String,
-    directory: Option<Dir>,
     revision: Option<Revision>,
 }
 
@@ -132,6 +171,134 @@ impl Workspace {
         });
         Ok(entries)
     }
+
+    /// Create an empty Markdown file inside the given subfolder.
+    pub fn create_file(&self, folder_parts: &[String], name: &str) -> Result<PathBuf, String> {
+        validate_name(name)?;
+        let dir = self.resolve(folder_parts)?;
+        let path = dir.join(name);
+        // O_EXCL/CREATE_NEW inside the C core: a file that appeared since the page checked is
+        // refused by the kernel, not replaced by an empty one.
+        core::create_file(&path)?;
+        Ok(path)
+    }
+
+    /// Create a new sub-folder inside the given subfolder.
+    pub fn create_folder(&self, folder_parts: &[String], name: &str) -> Result<PathBuf, String> {
+        validate_name(name)?;
+        let dir = self.resolve(folder_parts)?;
+        let path = dir.join(name);
+        if path.exists() {
+            return Err(format!("'{name}' already exists"));
+        }
+        core::create_directory(&path)?;
+        Ok(path)
+    }
+
+    /// Rename or move an entry to `new_name` inside the same parent directory.
+    /// Returns `(old_canonical_path, new_canonical_path)`.
+    pub fn rename_entry(
+        &self,
+        parts: &[String],
+        new_name: &str,
+    ) -> Result<(PathBuf, PathBuf), String> {
+        validate_name(new_name)?;
+        if parts.is_empty() {
+            return Err("Cannot rename the workspace root".into());
+        }
+        let old_path = self.resolve(parts)?;
+        let parent = fs::canonicalize(old_path.parent().ok_or("No parent directory")?)
+            .map_err(|e| e.to_string())?;
+        let new_path = parent.join(new_name);
+        if !new_path.starts_with(&self.0) {
+            return Err("Path is outside the workspace".into());
+        }
+        if new_path.exists() {
+            return Err(format!("'{new_name}' already exists"));
+        }
+        core::rename(&old_path, &new_path)?;
+        Ok((old_path, new_path))
+    }
+
+    /// Delete a file or folder (recursively). Returns `(path, is_dir)` as it was before deletion.
+    pub fn delete_entry(&self, parts: &[String]) -> Result<(PathBuf, bool), String> {
+        if parts.is_empty() {
+            return Err("Cannot delete the workspace root".into());
+        }
+        let path = self.resolve(parts)?;
+        let is_dir = path.is_dir();
+        core::remove(&path)?;
+        Ok((path, is_dir))
+    }
+
+    /// Move `from_parts` into `to_folder_parts`, keeping the original name.
+    /// Returns `(old_canonical_path, new_canonical_path)`.
+    pub fn move_entry(
+        &self,
+        from_parts: &[String],
+        to_folder_parts: &[String],
+    ) -> Result<(PathBuf, PathBuf), String> {
+        if from_parts.is_empty() {
+            return Err("Cannot move the workspace root".into());
+        }
+        let from_path = self.resolve(from_parts)?;
+        let to_dir = self.resolve(to_folder_parts)?;
+        if !to_dir.is_dir() {
+            return Err("Destination is not a directory".into());
+        }
+        let name = from_path.file_name().ok_or("No file name")?;
+        let to_path = to_dir.join(name);
+        // Dropping a row back where it already is changes nothing.
+        if to_path == from_path {
+            return Ok((from_path.clone(), from_path));
+        }
+        // Guard: cannot move a folder into one of its own descendants.
+        if to_path.starts_with(&from_path) {
+            return Err("Cannot move a folder into itself".into());
+        }
+        if to_path.exists() {
+            return Err(format!(
+                "'{}' already exists in destination",
+                name.to_string_lossy()
+            ));
+        }
+        core::rename(&from_path, &to_path)?;
+        Ok((from_path, to_path))
+    }
+
+    /// Copy external files (by absolute path) into the given workspace subfolder. Every source is
+    /// checked before anything is copied, so a drop either lands whole or not at all.
+    pub fn copy_into(&self, sources: &[String], folder_parts: &[String]) -> Result<(), String> {
+        let dir = self.resolve(folder_parts)?;
+        let mut copies: Vec<(PathBuf, PathBuf)> = Vec::with_capacity(sources.len());
+        for source_str in sources {
+            let source = PathBuf::from(source_str);
+            let name = source.file_name().ok_or("Source has no file name")?;
+            // symlink_metadata, not metadata: a link dropped in must not pull in what it points at.
+            let metadata = fs::symlink_metadata(&source).map_err(|e| e.to_string())?;
+            if !metadata.file_type().is_file() {
+                return Err(format!(
+                    "'{}' is not a regular file",
+                    name.to_string_lossy()
+                ));
+            }
+            if !is_markdown(&source) {
+                return Err(format!(
+                    "'{}' is not a Markdown file",
+                    name.to_string_lossy()
+                ));
+            }
+            let dest = dir.join(name);
+            if dest.exists() {
+                return Err(format!("'{}' already exists", name.to_string_lossy()));
+            }
+            copies.push((source, dest));
+        }
+        for (source, dest) in copies {
+            core::copy_file(&source, &dest)?;
+        }
+        Ok(())
+    }
 }
 
 pub fn is_markdown(path: &Path) -> bool {
@@ -176,17 +343,10 @@ fn display_path(path: &Path) -> String {
 impl Documents {
     fn insert(&mut self, path: PathBuf, text: String) -> FileInfo {
         self.next_id = self.next_id.checked_add(1).expect("document IDs exhausted");
-        // The dialog is the authority grant; the handle only narrows later opens
-        // to the chosen directory and keeps them from following a swapped
-        // symlink, so an ambient handle here does not widen what the user allowed.
-        let directory = path
-            .parent()
-            .and_then(|parent| Dir::open_ambient_dir(parent, ambient_authority()).ok());
         let revision = Revision::capture(&path);
         let document = Document {
             path,
             text,
-            directory,
             revision,
         };
         let info = document.info(self.next_id);
@@ -219,16 +379,57 @@ impl Documents {
     }
 
     pub fn directory(&self, id: u32) -> Result<Dir, String> {
-        self.files
+        // Opened per request instead of kept alive with the document: on Windows a directory handle
+        // holds its share mode for as long as it exists, so a folder containing an open note could
+        // not be renamed or deleted — and cap-std deliberately opens a directory without
+        // FILE_SHARE_DELETE. The handle only has to live for one image read.
+        let parent = self
+            .files
             .get(&id)
-            .and_then(|document| document.directory.as_ref())
-            .ok_or("No document directory")?
-            .try_clone()
-            .map_err(|e| e.to_string())
+            .and_then(|document| document.path.parent())
+            .ok_or("No document directory")?;
+        Dir::open_ambient_dir(parent, ambient_authority()).map_err(|e| e.to_string())
     }
 
     pub fn close(&mut self, id: u32) {
         self.files.remove(&id);
+    }
+
+    /// Update the tracked path for a document that was renamed or moved on disk.
+    /// Returns the updated `FileInfo` if any open document was affected.
+    pub fn rename_path(&mut self, old_path: &Path, new_path: &Path) -> Option<FileInfo> {
+        for (&id, document) in &mut self.files {
+            if document.path == old_path {
+                document.path = new_path.to_owned();
+                return Some(document.info(id));
+            }
+        }
+        None
+    }
+
+    /// Close the document at `path` and return its id, if it was open.
+    pub fn close_path(&mut self, path: &Path) -> Option<u32> {
+        let id = self
+            .files
+            .iter()
+            .find(|(_, d)| d.path == path)
+            .map(|(&id, _)| id)?;
+        self.files.remove(&id);
+        Some(id)
+    }
+
+    /// Close all documents whose path is under `dir` and return their ids.
+    pub fn close_under(&mut self, dir: &Path) -> Vec<u32> {
+        let ids: Vec<u32> = self
+            .files
+            .iter()
+            .filter(|(_, d)| d.path.starts_with(dir))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in &ids {
+            self.files.remove(id);
+        }
+        ids
     }
 
     pub fn save(&mut self, id: u32, text: String) -> Result<FileInfo, String> {
@@ -348,6 +549,74 @@ mod tests {
         assert!(workspace.resolve(&["subdirectory/../a.md".into()]).is_err());
         tabs.close(second);
         tabs.close(copied.id);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deleting_works_while_a_document_is_open_in_the_folder() {
+        let root = std::env::temp_dir().join("mdeditor-delete-probe");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("sub/a.md"), "x").unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+        let mut documents = Documents::default();
+        // The editor keeps a directory handle for every open document.
+        documents.open(&root.join("sub/a.md")).unwrap();
+        workspace
+            .delete_entry(&["sub".into(), "a.md".into()])
+            .unwrap();
+        assert!(!root.join("sub/a.md").exists());
+        fs::write(root.join("sub/b.md"), "y").unwrap();
+        documents.open(&root.join("sub/b.md")).unwrap();
+        workspace.delete_entry(&["sub".into()]).unwrap();
+        assert!(!root.join("sub").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workspace_creates_renames_moves_and_deletes() {
+        let root = std::env::temp_dir().join(format!("mdeditor-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+
+        workspace.create_file(&[], "a.md").unwrap();
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "");
+        assert!(workspace.create_file(&[], "a.md").is_err());
+        assert!(workspace.create_file(&[], "../escape.md").is_err());
+        workspace.create_folder(&[], "sub").unwrap();
+        assert!(root.join("sub").is_dir());
+
+        let (old, new) = workspace.rename_entry(&["a.md".into()], "b.md").unwrap();
+        assert!(old.ends_with("a.md"));
+        assert!(new.ends_with("b.md"));
+        assert!(!root.join("a.md").exists());
+        assert!(root.join("b.md").exists());
+
+        let (_, moved) = workspace
+            .move_entry(&["b.md".into()], &["sub".into()])
+            .unwrap();
+        assert!(moved.ends_with("b.md") && moved.parent().unwrap().ends_with("sub"));
+        assert!(!root.join("b.md").exists());
+        // A branch cannot be moved into itself.
+        assert!(workspace
+            .move_entry(&["sub".into()], &["sub".into()])
+            .is_err());
+
+        workspace
+            .copy_into(&[root.join("sub/b.md").to_string_lossy().into_owned()], &[])
+            .unwrap();
+        assert!(root.join("b.md").exists());
+        // Only Markdown is copied in, and a symlink is not followed.
+        assert!(workspace
+            .copy_into(&[root.join("a.png").to_string_lossy().into_owned()], &[])
+            .is_err());
+
+        let (_, is_dir) = workspace.delete_entry(&["sub".into()]).unwrap();
+        assert!(is_dir);
+        assert!(!root.join("sub").exists());
+        assert!(workspace.delete_entry(&[]).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

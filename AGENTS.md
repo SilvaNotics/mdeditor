@@ -206,6 +206,41 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
   single click in the sidebar silently replaces the note the user asked to open.
 
+## The file tree and workspace operations
+
+- File creation, deletion, renaming and copying live in the C core (`src/files.c`), next to the
+  document I/O: `mdeditor_create_directory`, `mdeditor_remove`, `mdeditor_rename`,
+  `mdeditor_copy_file`. Rust resolves and validates the path, then calls them. Do not add a
+  `std::fs` write path in the bridge — the same-name-refused, no-symlink rules must hold everywhere.
+- Every one of them refuses an existing destination instead of replacing it (`MoveFileExW` with no
+  flags; `lstat` before `rename(2)` on POSIX, which would otherwise replace silently).
+- `src/files.c` has two branches and a Linux build only compiles one of them. A `char *` passed to a
+  `wchar_t *` helper is a **warning** in C, so the Windows library built fine while every delete
+  failed at runtime with "File operation failed". `CMakeLists.txt` now makes that diagnostic fatal
+  (`/we4133` on MSVC, `-Werror=incompatible-pointer-types` elsewhere): keep it, and check the
+  Windows build log for warnings when touching this file. The wide helpers (`remove_tree`) take
+  `wchar_t *`; the public functions take UTF-8 and convert with `wide_path`.
+- A recursive delete treats a symbolic link or junction as a leaf: POSIX walks with `lstat` and
+  `unlink`, Windows checks `FILE_ATTRIBUTE_REPARSE_POINT`. Following it would delete a directory the
+  user never selected.
+- New names go through `validate_name` in `documents.rs` (one `Component::Normal`, so `..`, `/` and
+  `\` are refused). `Workspace::resolve` keeps its own guard against `..` and symlinks.
+- A mutation returns `MutationResult { affected_tab, closed_ids }` (`#[serde(rename_all =
+  "camelCase")]`, because Tauri does not rename return values). The page follows an `affectedTab`'s
+  new path, closes saved tabs for deleted files, and turns a *dirty* tab for a deleted file into an
+  untitled draft rather than discarding its text.
+- Dropping files from the system file manager goes through `getCurrentWindow().onDragDropEvent`.
+  Tauri intercepts the OS drag with native handling, so the page never receives HTML5 drop events
+  for external files; the payload's `position` is in **physical** pixels, so divide by
+  `devicePixelRatio` and hit-test `[data-drop-parts]` inside `.tree-scroll`. A private in-page drag
+  (`application/x-mdeditor-parts`) is unaffected by that interception and carries the move.
+- Dragging a row out sets `text/uri-list` with a `file:` address, which Linux and macOS copy. WebView2
+  exposes no file drag to Explorer, so Windows relies on **Show in file manager**
+  (`reveal_in_folder`: `explorer /select,`, `open -R`, `xdg-open` on the parent).
+- The sidebar header buttons act on the branch whose row was last clicked (`selected`), else the
+  active note's folder, else the root. Inline naming keeps the extension selected, commits on Enter
+  and on blur (guarded so it runs once), and cancels on Escape.
+
 ## Session restore
 
 - The last state lives in `session.json` next to `settings.json` (`~/.mdeditor/` or the portable

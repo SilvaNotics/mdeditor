@@ -332,6 +332,191 @@ async fn save_session(app: AppHandle, state: String) -> Result<(), String> {
     background(move || app_config(&app)?.save_session(&state)).await
 }
 
+// ── Workspace file-management commands ──────────────────────────────────────
+
+/// Result of any workspace mutation that may affect open tabs.
+///
+/// Tauri renames command *arguments* but never return values, so the page would read `closedIds`
+/// from a field called `closed_ids` and get `undefined`. The rename has to be declared here.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MutationResult {
+    /// Updated FileInfo for a tab whose path changed, if any.
+    affected_tab: Option<FileInfo>,
+    /// Tab IDs that were closed because their file was deleted or the folder containing
+    /// them was deleted/moved.
+    closed_ids: Vec<u32>,
+}
+
+#[tauri::command]
+async fn workspace_create_file(
+    app: AppHandle,
+    folder_parts: Vec<String>,
+    name: String,
+) -> Result<String, String> {
+    background(move || {
+        let path = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .create_file(&folder_parts, &name)?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_create_folder(
+    app: AppHandle,
+    folder_parts: Vec<String>,
+    name: String,
+) -> Result<(), String> {
+    background(move || {
+        app.state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .create_folder(&folder_parts, &name)
+            .map(|_| ())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_rename(
+    app: AppHandle,
+    parts: Vec<String>,
+    new_name: String,
+) -> Result<MutationResult, String> {
+    background(move || {
+        let (old_path, new_path) = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .rename_entry(&parts, &new_name)?;
+        let affected_tab = app
+            .state::<OpenDocuments>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .rename_path(&old_path, &new_path);
+        Ok(MutationResult {
+            affected_tab,
+            closed_ids: vec![],
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_delete(app: AppHandle, parts: Vec<String>) -> Result<MutationResult, String> {
+    background(move || {
+        let (path, is_dir) = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .delete_entry(&parts)?;
+        let closed_ids = if is_dir {
+            app.state::<OpenDocuments>()
+                .lock()
+                .map_err(|e| e.to_string())?
+                .close_under(&path)
+        } else {
+            app.state::<OpenDocuments>()
+                .lock()
+                .map_err(|e| e.to_string())?
+                .close_path(&path)
+                .into_iter()
+                .collect()
+        };
+        Ok(MutationResult {
+            affected_tab: None,
+            closed_ids,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_move(
+    app: AppHandle,
+    from_parts: Vec<String>,
+    to_folder_parts: Vec<String>,
+) -> Result<MutationResult, String> {
+    background(move || {
+        let (old_path, new_path) = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .move_entry(&from_parts, &to_folder_parts)?;
+        let affected_tab = app
+            .state::<OpenDocuments>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .rename_path(&old_path, &new_path);
+        Ok(MutationResult {
+            affected_tab,
+            closed_ids: vec![],
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn workspace_copy_into(
+    app: AppHandle,
+    sources: Vec<String>,
+    folder_parts: Vec<String>,
+) -> Result<(), String> {
+    background(move || {
+        app.state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .copy_into(&sources, &folder_parts)
+    })
+    .await
+}
+
+/// Opens the system file manager with the entry selected. Dragging a row to the desktop is not
+/// available on every webview, so this is the dependable way to reach the file itself.
+#[tauri::command]
+async fn reveal_in_folder(app: AppHandle, parts: Vec<String>) -> Result<(), String> {
+    background(move || {
+        let path = app
+            .state::<OpenWorkspace>()
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .ok_or("No workspace folder")?
+            .resolve(&parts)?;
+        #[cfg(target_os = "windows")]
+        let spawned = std::process::Command::new("explorer.exe")
+            .arg(format!("/select,\"{}\"", path.display()))
+            .spawn();
+        #[cfg(target_os = "macos")]
+        let spawned = std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let spawned = std::process::Command::new("xdg-open")
+            .arg(path.parent().unwrap_or(&path))
+            .spawn();
+        spawned.map(|_| ()).map_err(|e| e.to_string())
+    })
+    .await
+}
+
 /// Restores the window the user left behind before the page's first frame, so the window does not
 /// paint at the default size and then jump. The page stores the numbers in the session file.
 fn restore_window(app: &AppHandle, config: &config::Config) {
@@ -398,6 +583,9 @@ fn main() {
         .manage(StartupPath::default())
         .manage(PendingFiles::default())
         .plugin(tauri_plugin_dialog::init())
+        // Dragging a row out of the tree: the plugin starts the platform's own drag (OLE on
+        // Windows, NSDragging on macOS, GDK on Linux), which the webview alone cannot do.
+        .plugin(tauri_plugin_drag::init())
         .setup(|app| {
             if let Ok(mut startup) = app.state::<StartupPath>().lock() {
                 *startup = core::argument_path(
@@ -438,7 +626,14 @@ fn main() {
             load_settings,
             save_settings,
             load_session,
-            save_session
+            save_session,
+            workspace_create_file,
+            workspace_create_folder,
+            workspace_rename,
+            workspace_delete,
+            workspace_move,
+            workspace_copy_into,
+            reveal_in_folder
         ])
         .build(tauri::generate_context!())
         .expect("failed to build MDEditor");
@@ -472,7 +667,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{openable, FileInfo, OpenedFile, PendingFiles};
+    use super::{openable, FileInfo, MutationResult, OpenedFile, PendingFiles};
+
+    #[test]
+    fn mutation_results_reach_the_page_in_camel_case() {
+        // The page reads `result.closedIds`; a snake_case field arrives as undefined and the tree
+        // throws on `.length`, so the wire names are part of the contract.
+        let value = serde_json::to_value(MutationResult {
+            affected_tab: None,
+            closed_ids: vec![7],
+        })
+        .unwrap();
+        assert_eq!(value["closedIds"][0], 7);
+        assert!(value.get("closed_ids").is_none());
+        assert!(value.get("affectedTab").is_some());
+    }
 
     #[test]
     fn pending_files_stay_bounded() {

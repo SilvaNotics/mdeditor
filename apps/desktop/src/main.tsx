@@ -16,7 +16,7 @@ import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
 import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
 import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
-import { FileTree, workspaceParts, type FileInfo, type Folder, type OpenedFile } from './workspace';
+import { FileTree, workspaceParts, type FileInfo, type Folder, type MutationResult, type OpenedFile } from './workspace';
 import { foldsChanged, foldsOf, parseSession, restoreFolds, type Session, type SessionFolds } from './session';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { outlineRows, outlineTree } from './outline';
@@ -326,8 +326,43 @@ function App({ settings }: { settings: SettingsState }) {
     setActive(tab);
   }
 
-  async function perform(action: Action | string[], tab = active, preview = true) {
-    if (busy.current) return;
+  // A tree mutation can rename or delete a document that is open. A renamed tab follows its file; a
+  // deleted file keeps its text as an untitled draft, so unsaved edits are never lost silently.
+  function applyMutation(result: MutationResult) {
+    let changed = false;
+    if (result.affectedTab) {
+      const tab = tabs.find((item) => item.file?.id === result.affectedTab!.id);
+      if (tab) {
+        tab.file = result.affectedTab;
+        changed = true;
+      }
+    }
+    if (result.closedIds.length) {
+      const closed = new Set(result.closedIds);
+      const next: Tab[] = [];
+      for (const tab of tabs) {
+        if (!tab.file || !closed.has(tab.file.id)) {
+          next.push(tab);
+          continue;
+        }
+        if (tab.dirty) {
+          tab.file = null;
+          next.push(tab);
+        }
+      }
+      if (!next.length) {
+        const first = new Tab(redraw);
+        first.welcome = true;
+        next.push(first);
+      }
+      setTabs(next);
+      if (!next.includes(active)) setActive(next[0]!);
+      changed = true;
+    }
+    if (changed) redraw();
+  }
+
+  async function perform(action: Action | string[], tab = active, preview = true) {    if (busy.current) return;
     busy.current = true;
     setWorking(true);
     setFileError('');
@@ -737,6 +772,7 @@ function App({ settings }: { settings: SettingsState }) {
     </header>
     <div className="shell">
     <FileTree {...{ folder, refresh, activeParts }} hidden={!showFiles} disabled={working} onError={setFileError}
+      onMutated={applyMutation}
       expanded={expanded}
       onToggleFolder={(parts) => setExpanded((current) => {
         const next = new Set(current);
@@ -745,7 +781,7 @@ function App({ settings }: { settings: SettingsState }) {
         return next;
       })}
       onPick={() => void perform('folder')} onNew={() => void perform('new')}
-      onClose={() => void perform('closeFolder')} onRefresh={() => void perform('refresh')}
+      onClose={() => void perform('closeFolder')} onRefresh={() => perform('refresh')}
       resize={dockFiles && <SidebarResize side="left" label={t('resizeFiles')} controls="file-sidebar"
         width={dockedFilesWidth} limit={limit} onResize={setFilesWidth} />}
       onOpen={(parts, preview = true) => {

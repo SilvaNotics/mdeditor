@@ -19,6 +19,7 @@
     "core:window:allow-show",
     "core:app:allow-exit",
     "core:menu:allow-new",
-    "core:menu:allow-set-as-app-menu"
+    "core:menu:allow-set-as-app-menu",
+    "drag:default"
   ]
 }

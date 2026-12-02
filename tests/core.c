@@ -125,5 +125,35 @@ int main(void)
     umask(previous);
     CHECK(remove("mode.md") == 0);
 #endif
+
+    // Workspace operations. Every one refuses an existing destination instead of replacing it.
+    CHECK(mdeditor_remove("workspace-ops") != MDEDITOR_OK);
+    CHECK(mdeditor_create_directory("workspace-ops") == MDEDITOR_OK);
+    CHECK(mdeditor_create_directory("workspace-ops") != MDEDITOR_OK);
+    CHECK(mdeditor_create_directory("workspace-ops/nested") == MDEDITOR_OK);
+    CHECK(mdeditor_create_file("workspace-ops/nested/note.md") == MDEDITOR_OK);
+    CHECK(mdeditor_create_file("workspace-ops/nested/note.md") != MDEDITOR_OK);
+    CHECK(mdeditor_read_file("workspace-ops/nested/note.md", &output) == MDEDITOR_OK && output.len == 0);
+    mdeditor_free(output.data);
+    CHECK(mdeditor_write_file("workspace-ops/nested/note.md", "a\n", 2) == MDEDITOR_OK);
+    CHECK(mdeditor_copy_file("workspace-ops/nested/note.md", "workspace-ops/copy.md") == MDEDITOR_OK);
+    CHECK(mdeditor_copy_file("workspace-ops/nested/note.md", "workspace-ops/copy.md") != MDEDITOR_OK);
+    CHECK(mdeditor_rename("workspace-ops/copy.md", "workspace-ops/moved.md") == MDEDITOR_OK);
+    CHECK(mdeditor_rename("workspace-ops/moved.md", "workspace-ops/nested/note.md") != MDEDITOR_OK);
+    CHECK(mdeditor_read_file("workspace-ops/moved.md", &output) == MDEDITOR_OK && output.len == 2);
+    mdeditor_free(output.data);
+    CHECK(mdeditor_remove("workspace-ops") == MDEDITOR_OK);
+    CHECK(mdeditor_remove("workspace-ops") != MDEDITOR_OK);
+
+#ifndef _WIN32
+    // Removing a link deletes the link itself, never the directory it points at.
+    CHECK(mdeditor_create_directory("keep") == MDEDITOR_OK);
+    CHECK(mdeditor_write_file("keep/inside.md", "x\n", 2) == MDEDITOR_OK);
+    CHECK(mdeditor_create_directory("linkdir") == MDEDITOR_OK);
+    CHECK(symlink("../keep", "linkdir/keep-link") == 0);
+    CHECK(mdeditor_remove("linkdir") == MDEDITOR_OK);
+    CHECK(access("keep/inside.md", F_OK) == 0);
+    CHECK(mdeditor_remove("keep") == MDEDITOR_OK);
+#endif
     return 0;
 }

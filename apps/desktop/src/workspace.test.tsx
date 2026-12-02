@@ -1,0 +1,155 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, test, vi } from 'vitest';
+import { FileTree, type Folder, type MutationResult } from './workspace';
+
+const api = vi.hoisted(() => ({
+  invoke: vi.fn((command: string): Promise<unknown> => {
+    if (command === 'workspace_rename' || command === 'workspace_delete' || command === 'workspace_move') {
+      return Promise.resolve({ affectedTab: null, closedIds: [] } satisfies MutationResult);
+    }
+    return Promise.resolve(command === 'workspace_create_file' ? '/notes/new.md' : null);
+  }),
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke, isTauri: () => false }));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
+}));
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean;
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const mounted: Array<() => void> = [];
+
+function mount(element: ReactNode) {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  act(() => { root.render(element); });
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+  });
+  return host;
+}
+
+afterEach(() => {
+  for (const unmount of mounted.splice(0)) unmount();
+  api.invoke.mockClear();
+});
+
+const folder: Folder = {
+  name: 'notes',
+  path: '/notes',
+  entries: [
+    { name: 'sub', directory: true },
+    { name: 'a.md', directory: false },
+  ],
+};
+
+const tree = (overrides: Record<string, unknown> = {}) => <FileTree
+  folder={folder} hidden={false} refresh={0} footer={null} resize={null}
+  onNew={() => {}} onPick={() => {}} onRefresh={() => Promise.resolve()} onClose={() => {}}
+  onMutated={() => {}} onError={() => {}} disabled={false} activeParts={null}
+  expanded={new Set()} onToggleFolder={() => {}} onOpen={() => {}} {...overrides} />;
+
+function row(host: HTMLElement, name: string) {
+  const button = host.querySelector<HTMLButtonElement>(`button[title="${name}"]`);
+  if (!button) throw new Error(`no row for ${name}`);
+  return button;
+}
+
+function type(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  act(() => {
+    setter.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+const settle = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+test('every level of the tree is a list, so the indentation rule can match', () => {
+  const host = mount(tree());
+  // `.tree-list .tree-list` is what indents a branch; the root has to be a list as well or the
+  // first level of children lines up with its parent.
+  expect(host.querySelector('.tree-scroll > ul.tree-list')).toBeTruthy();
+  expect(host.querySelectorAll('ul.tree-list').length).toBeGreaterThan(0);
+});
+
+test('the tree label leaves the Markdown extension out', () => {
+  const host = mount(tree());
+  expect(row(host, 'a.md').textContent).toBe('a');
+});
+
+test('clicking the empty area targets the workspace root again', async () => {
+  const host = mount(tree());
+  act(() => { row(host, 'sub').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  act(() => {
+    host.querySelector('.tree-scroll')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  const add = host.querySelector<HTMLButtonElement>('button[title="New file"]');
+  act(() => add!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  type(input!, 'root.md');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_create_file', { folderParts: [], name: 'root.md' });
+});
+
+test('renaming a file from its context menu calls the bridge with the new name', async () => {
+  const host = mount(tree());
+  act(() => {
+    row(host, 'a.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 20, clientY: 20 }));
+  });
+  const rename = [...host.querySelectorAll<HTMLButtonElement>('.context-menu button')]
+    .find((button) => button.textContent === 'Rename');
+  expect(rename).toBeTruthy();
+  act(() => rename!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  expect(input).toBeTruthy();
+  type(input!, 'b.md');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_rename', { parts: ['a.md'], newName: 'b.md' });
+});
+
+test('the header button creates a file in the selected folder', async () => {
+  const host = mount(tree());
+  // Selecting the branch is what the header's new-file button acts on.
+  act(() => { row(host, 'sub').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  const add = host.querySelector<HTMLButtonElement>('button[title="New file"]');
+  expect(add).toBeTruthy();
+  act(() => add!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  expect(input).toBeTruthy();
+  type(input!, 'new.md');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).toHaveBeenCalledWith('workspace_create_file', { folderParts: ['sub'], name: 'new.md' });
+});
+
+test('an empty name is not sent to the bridge', async () => {
+  const host = mount(tree());
+  act(() => { row(host, 'sub').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })); });
+  const create = [...host.querySelectorAll<HTMLButtonElement>('.context-menu button')]
+    .find((button) => button.textContent === 'New folder');
+  act(() => create!.click());
+
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input');
+  type(input!, '   ');
+  act(() => { input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+  await settle();
+
+  expect(api.invoke).not.toHaveBeenCalled();
+});

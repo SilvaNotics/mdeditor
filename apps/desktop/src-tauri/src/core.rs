@@ -40,6 +40,11 @@ extern "C" {
     fn mdeditor_render(text: *const c_char, len: usize, preview: c_int, out: *mut Buffer) -> c_int;
     fn mdeditor_session_read(path: *const c_char, out: *mut Buffer) -> c_int;
     fn mdeditor_session_write(path: *const c_char, text: *const c_char, len: usize) -> c_int;
+    fn mdeditor_create_file(path: *const c_char) -> c_int;
+    fn mdeditor_create_directory(path: *const c_char) -> c_int;
+    fn mdeditor_remove(path: *const c_char) -> c_int;
+    fn mdeditor_rename(from: *const c_char, to: *const c_char) -> c_int;
+    fn mdeditor_copy_file(from: *const c_char, to: *const c_char) -> c_int;
     fn mdeditor_error(status: c_int) -> *const c_char;
     fn mdeditor_free(buffer: *mut c_void);
     fn mdeditor_open_argument(
@@ -120,6 +125,39 @@ pub fn render(text: &str) -> Result<String, String> {
     let mut output = Buffer::new();
     let status = unsafe { mdeditor_render(text.as_ptr().cast(), text.len(), 1, &mut output) };
     output.into_string(status)
+}
+
+/// Creates an empty file. The C core fails when the path already exists, so a name that appeared
+/// since the page checked is refused instead of replaced.
+pub fn create_file(path: &Path) -> Result<(), String> {
+    let path = file_path(path)?;
+    check(unsafe { mdeditor_create_file(path.as_ptr()) })
+}
+
+/// Creates a directory. The C core refuses an existing path.
+pub fn create_directory(path: &Path) -> Result<(), String> {
+    let path = file_path(path)?;
+    check(unsafe { mdeditor_create_directory(path.as_ptr()) })
+}
+
+/// Removes a file, or a directory and everything inside it, without following symlinks.
+pub fn remove(path: &Path) -> Result<(), String> {
+    let path = file_path(path)?;
+    check(unsafe { mdeditor_remove(path.as_ptr()) })
+}
+
+/// Moves `from` to `to`, refusing an existing destination.
+pub fn rename(from: &Path, to: &Path) -> Result<(), String> {
+    let from = file_path(from)?;
+    let to = file_path(to)?;
+    check(unsafe { mdeditor_rename(from.as_ptr(), to.as_ptr()) })
+}
+
+/// Copies a regular file, refusing an existing destination.
+pub fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
+    let from = file_path(from)?;
+    let to = file_path(to)?;
+    check(unsafe { mdeditor_copy_file(from.as_ptr(), to.as_ptr()) })
 }
 
 #[cfg(test)]

@@ -49,8 +49,26 @@ beside. Tabs shrink as more open, stop at a readable minimum, and then scroll in
 - **Reading** renders a read-only document with tables, task lists, KaTeX equations, and diagrams.
   The [example document](examples/preview.md) exercises the renderer offline.
 
-### Outline and headings
+### File tree
 
+The sidebar lists the folder's Markdown files and its sub-folders. Right-click any row for its
+actions: **New file**, **New folder**, **Rename**, **Delete**, and **Show in file manager**. The
+**New folder** and **New file** buttons in the sidebar header act on the selected branch — the row
+you last clicked — or on the folder of the note you are editing. A new entry is named in place: Enter
+keeps it, Escape cancels, and a name already in use is refused rather than overwritten. Deleting a
+folder removes everything inside it after a confirmation.
+
+Rows can be dragged onto a folder — or onto the empty area below the tree, meaning the top level —
+to move them. Files dragged in from the system file manager are copied into the folder under the
+pointer; only Markdown files are accepted, and the drop is refused whole if one is not. Dragging a
+row out of the window starts the platform's own file drag, so the note can be copied to the desktop
+or to another application on Windows, macOS, and Linux; a file dragged back into the tree is moved
+rather than copied.
+
+Renaming or moving a note that is open updates its tab in place. Deleting one closes a saved tab, and
+keeps an unsaved one as a draft so its text is never lost.
+
+### Outline and headings
 - **Outline** entries nest by heading level. Each entry carries a triangle that turns as its branch
   opens and closes: clicking an entry with subheadings collapses or expands the branch, clicking a
   leaf entry — or pressing Enter on either — jumps to it, double-clicking always jumps, and the
