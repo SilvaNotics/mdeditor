@@ -76,7 +76,9 @@ class Terminal:
         code = self.process.wait(timeout=8)
         self.read(0.05)
         assert code == 0, (code, self.output)
-        assert termios.tcgetattr(self.slave) == self.original, "Terminal mode leaked"
+        restored = termios.tcgetattr(self.slave)
+        assert restored == self.original, (
+            f"Terminal mode leaked: original={self.original!r}, restored={restored!r}")
 
     def close(self):
         if self.process.poll() is None:
