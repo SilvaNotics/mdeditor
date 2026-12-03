@@ -43,7 +43,8 @@ them as rules, not suggestions.
   POSIX TUI needs wide ncurses; Tree-sitter and utf8proc remain CLI-private, and a core-only or
   Tauri build must not discover them. Windows defaults to the noninteractive CLI.
   macOS SDK ncurses has wide APIs under unsuffixed names; do not require FindCurses' `ncursesw`
-  naming there, or it skips the SDK's `curses.h` and fails configuration.
+  naming there, or it skips the SDK's `curses.h` and fails configuration. Enable `_DARWIN_C_SOURCE`
+  alongside `_XOPEN_SOURCE` in the terminal UI so Apple's headers expose `SIGWINCH`.
   The CLI is built manually and is not part of release packages; CLI-only work needs no version tag.
 - CLI editor/layout tests must execute checks in Release builds too; never put calls with side
   effects in `assert()`, because `NDEBUG` removes the call. Run CTest in Release as well as Debug.

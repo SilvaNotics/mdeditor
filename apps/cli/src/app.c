@@ -1,5 +1,8 @@
 #define _XOPEN_SOURCE 700
 #define _XOPEN_SOURCE_EXTENDED 1
+#ifdef __APPLE__
+#define _DARWIN_C_SOURCE 1
+#endif
 #include "cli_app.h"
 #include "cli_buffer.h"
 #include "cli_layout.h"
@@ -399,7 +402,6 @@ static void mouse_event(App *app) {
     MEVENT event;
     if (getmouse(&event) != OK)
         return;
-    size_t height = app->rows > 2 ? (size_t)(app->rows - 2) : 1;
     if (event.bstate & BUTTON4_PRESSED) {
         if (app->help) {
             scroll_help(app, -3);
@@ -410,6 +412,7 @@ static void mouse_event(App *app) {
     }
 #ifdef BUTTON5_PRESSED
     else if (event.bstate & BUTTON5_PRESSED) {
+        size_t height = app->rows > 2 ? (size_t)(app->rows - 2) : 1;
         if (app->help) {
             scroll_help(app, 3);
             return;
