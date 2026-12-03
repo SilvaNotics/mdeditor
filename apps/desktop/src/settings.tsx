@@ -1,186 +1,144 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Eye, EyeOff, ExternalLink, KeyRound, Palette, RotateCw, X } from 'lucide-react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { languages, supportedLanguage, translate, useTranslation, type Language } from './locale';
-import { obsidianTokens, type ObsidianTheme } from './obsidian-theme';
-import { builtInThemes, parseTheme, type Theme, type ThemeFile } from './themes';
-import { rememberTheme } from './boot';
+import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings2, Type, X } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { languages, supportedLanguage, useTranslation, type Message } from './locale';
+import { builtInThemes } from './themes';
+import { codeFonts, defaultEditorPreferences, type CodeFont, type EditorPreferences } from './preferences';
+import type { SettingsState } from './settings-state';
+import './settings.css';
 
-interface Settings {
-  theme: string;
-  language: Language;
-  mineruKey: string;
-  mineruEnabled: boolean;
-  mineruLanguage: string;
-}
-interface SettingsPayload extends Omit<Settings, 'language'> {
-  language: string;
-  directory: string;
-  files: ThemeFile[];
-  obsidian: ObsidianTheme[];
-  errors: string[];
-}
+type Category = 'general' | 'editor' | 'appearance' | 'files' | 'import' | 'keyboard';
+type Row = { label: Message; hint?: Message; control: ReactNode };
 
-export function useSettings() {
-  const [preferences, setPreferences] = useState<Settings>({ theme: 'system', language: 'en', mineruKey: '', mineruEnabled: false, mineruLanguage: 'auto' });
-  // Saving sends the whole settings object, so consecutive edits must build on the latest one and
-  // reach the backend in order; otherwise a blur-saved key is overwritten by a stale theme change.
-  const latest = useRef(preferences);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  latest.current = preferences;
-  const [custom, setCustom] = useState<Theme[]>([]);
-  const [obsidian, setObsidian] = useState<ObsidianTheme[]>([]);
-  const [directory, setDirectory] = useState('');
-  const [errors, setErrors] = useState<string[]>([]);
-  const [busy, setBusy] = useState(true);
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
-  // Bumped after a theme is applied: the palette lives in CSS custom properties, so the reading
-  // pane and the diagram renderer only learn about the change from this counter.
-  const [themeEpoch, setThemeEpoch] = useState(0);
-
-  function accept(settings: SettingsPayload) {
-    const themes: Theme[] = [];
-    const issues = [...settings.errors];
-    const language = supportedLanguage(settings.language);
-    for (const file of settings.files) {
-      const theme = parseTheme(file);
-      if (theme) themes.push(theme);
-      else issues.push(translate(language, 'invalidTheme', { file: `${file.id.slice(5)}.json` }));
-    }
-    const available = [...builtInThemes, ...themes, ...settings.obsidian].some(({ id }) => id === settings.theme);
-    if (!available) issues.push(translate(language, 'unavailableTheme', { name: settings.theme }));
-    setDirectory(settings.directory);
-    setCustom(themes);
-    setObsidian(settings.obsidian);
-    const next = {
-      theme: available ? settings.theme : 'system',
-      language,
-      mineruKey: settings.mineruKey ?? '',
-      mineruEnabled: Boolean(settings.mineruEnabled),
-      mineruLanguage: settings.mineruLanguage || 'auto',
-    };
-    latest.current = next;
-    setPreferences(next);
-    setErrors(issues);
-  }
-
-  async function refresh() {
-    setBusy(true);
-    try { accept(await invoke<SettingsPayload>('load_settings')); }
-    catch (error) { setErrors([String(error)]); }
-    finally { setBusy(false); }
-  }
-
-  useEffect(() => { void refresh(); }, []);
-  useEffect(() => {
-    const preference = window.matchMedia('(prefers-color-scheme: dark)');
-    const update = () => setSystemDark(preference.matches);
-    preference.addEventListener('change', update);
-    return () => preference.removeEventListener('change', update);
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.lang = preferences.language === 'zh' ? 'zh-CN' : preferences.language;
-  }, [preferences.language]);
-
-  const theme = custom.find(({ id }) => id === preferences.theme);
-  const imported = obsidian.find(({ id }) => id === preferences.theme);
-  const nativeTheme = theme?.appearance ?? builtInThemes.find(({ id }) => id === preferences.theme)?.appearance ?? null;
-
-  useEffect(() => {
-    if (!isTauri() || !navigator.platform.startsWith('Win')) return;
-    void getCurrentWindow().setTheme(nativeTheme).catch((error) => {
-      setErrors((previous) => [...previous, String(error)]);
-    });
-  }, [nativeTheme]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const mode = nativeTheme ?? (systemDark ? 'dark' : 'light');
-    const resolved = theme || imported || preferences.theme === 'system'
-      ? (mode === 'dark' ? 'midnight' : 'daylight') : preferences.theme;
-    root.dataset.theme = resolved;
-    // Cached so the next launch can paint the palette before settings load. Custom and Obsidian
-    // themes only exist after their files are read, so they cache the built-in palette they are
-    // composed over instead of an id that matches no stylesheet.
-    rememberTheme(builtInThemes.some(({ id }) => id === resolved) ? resolved : (mode === 'dark' ? 'midnight' : 'daylight'), mode === 'dark');
-    const overrides: Record<string, string> = {};
-    for (const [name, value] of Object.entries(theme?.colors ?? {})) {
-      overrides[`--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`] = value;
-    }
-    if (imported) {
-      try { Object.assign(overrides, obsidianTokens(imported.css, mode === 'dark')); }
-      catch (error) { setErrors((previous) => [...previous, `${imported.name}: ${String(error)}`]); }
-    }
-    for (const [name, value] of Object.entries(overrides)) root.style.setProperty(name, value);
-    setThemeEpoch((previous) => previous + 1);
-    return () => { for (const name of Object.keys(overrides)) root.style.removeProperty(name); };
-  }, [preferences.theme, theme, imported, nativeTheme, systemDark]);
-
-  async function update(change: Partial<Settings>) {
-    const next = { ...latest.current, ...change };
-    latest.current = next;
-    setPreferences(next);
-    setBusy(true);
-    const task = queue.current.then(async () => {
-      try {
-        await invoke('save_settings', next);
-      } catch (error) {
-        setErrors((previous) => [...previous, String(error)]);
-        if (latest.current === next) await refresh();
-      }
-    });
-    queue.current = task;
-    try { await task; } finally {
-      if (queue.current === task) setBusy(false);
-    }
-  }
-
-  return { preferences, custom, obsidian, directory, errors, busy, update, refresh, themeEpoch };
-}
-
-export type SettingsState = ReturnType<typeof useSettings>;
-
-export function SettingsDialog({ dialog, state }: { dialog: RefObject<HTMLDialogElement | null>; state: SettingsState }) {
+export default function SettingsDialog({ dialog, state, onClose }: { dialog: RefObject<HTMLDialogElement | null>; state: SettingsState; onClose: () => void }) {
   const t = useTranslation();
-  return <dialog ref={dialog} className="settings-dialog" aria-labelledby="settings-title">
-    <header className="settings-header"><h2 id="settings-title">{t('settings')}</h2>
-      <button className="icon-button" type="button" title={t('close')} aria-label={t('close')} autoFocus
-        onClick={() => dialog.current?.close()}><X size={17} aria-hidden="true" /></button>
-    </header>
-    <div className="settings-content">
-      <div className="setting-row">
-        <label htmlFor="settings-language">{t('language')}</label>
-        <select id="settings-language" value={state.preferences.language} disabled={state.busy}
-          onChange={(event) => void state.update({ language: supportedLanguage(event.target.value) })}>
-          {Object.entries(languages).map(([id, name]) => <option key={id} lang={id} value={id}>{name}</option>)}
-        </select>
+  const [category, setCategory] = useState<Category>('general');
+  const [search, setSearch] = useState('');
+  useEffect(() => { dialog.current?.showModal(); }, [dialog]);
+  const p = state.preferences.editor;
+  const update = (change: Partial<EditorPreferences>) => { void state.updateEditor(change); };
+  const categories = [
+    { id: 'general', title: 'generalSettings', description: 'generalDescription', icon: Settings2 },
+    { id: 'editor', title: 'editorSettings', description: 'editorDescription', icon: Type },
+    { id: 'appearance', title: 'appearance', description: 'appearanceDescription', icon: Palette },
+    { id: 'files', title: 'filesSettings', description: 'filesDescription', icon: FileText },
+    { id: 'import', title: 'mineru', description: 'mineruKeyHint', icon: KeyRound },
+    { id: 'keyboard', title: 'keyboardSettings', description: 'shortcutsHint', icon: Keyboard },
+  ] as const;
+  const toggle = (key: keyof EditorPreferences, label: Message) => <input type="checkbox" role="switch" aria-label={t(label)}
+    checked={Boolean(p[key])} onChange={(event) => update({ [key]: event.target.checked })} />;
+  const range = (key: 'fontSize' | 'codeFontSize' | 'lineNumberFontSize' | 'lineHeight' | 'lineWidth' | 'autosaveDelay', label: Message, min: number, max: number, step: number, unit: string, disabled = false) => <div className="setting-range">
+    <input type="range" aria-label={t(label)} min={min} max={max} step={step} value={p[key]} disabled={disabled}
+      onChange={(event) => update({ [key]: Number(event.target.value) })} />
+    <output>{p[key]}{unit}</output></div>;
+  const rows: Partial<Record<Category, Row[]>> = {
+    general: [
+      { label: 'language', control: <select aria-label={t('language')} value={state.preferences.language} onChange={(event) => void state.update({ language: supportedLanguage(event.target.value) })}>
+        {Object.entries(languages).map(([id, name]) => <option key={id} lang={id} value={id}>{name}</option>)}</select> },
+      { label: 'defaultMode', hint: 'defaultModeHint', control: <select aria-label={t('defaultMode')} value={p.defaultMode} onChange={(event) => update({ defaultMode: event.target.value as EditorPreferences['defaultMode'] })}>
+        {(['live', 'source', 'reading'] as const).map((mode) => <option key={mode} value={mode}>{t(mode)}</option>)}</select> },
+      { label: 'restoreSession', hint: 'restoreSessionHint', control: toggle('restoreSession', 'restoreSession') },
+      { label: 'showToolbar', control: toggle('showToolbar', 'showToolbar') },
+      { label: 'showStatusBar', control: toggle('showStatusBar', 'showStatusBar') },
+    ],
+    editor: [
+      ...(['lineNumbers', 'activeLine', 'lineWrapping', 'autoCloseBrackets', 'spellcheck'] as const).map((key) => ({ label: key, control: toggle(key, key) })),
+      { label: 'tabSize', control: <select aria-label={t('tabSize')} value={p.tabSize} onChange={(event) => update({ tabSize: Number(event.target.value) as EditorPreferences['tabSize'] })}>
+        {[2, 4, 8].map((size) => <option key={size} value={size}>{size}</option>)}</select> },
+      { label: 'insertSpaces', control: toggle('insertSpaces', 'insertSpaces') },
+    ],
+    appearance: [
+      { label: 'fontFamily', control: <select aria-label={t('fontFamily')} value={p.fontFamily} onChange={(event) => update({ fontFamily: event.target.value as EditorPreferences['fontFamily'] })}>
+        <option value="system">{t('fontSystem')}</option><option value="serif">{t('fontSerif')}</option><option value="mono">{t('fontMono')}</option></select> },
+      { label: 'fontSize', control: range('fontSize', 'fontSize', 12, 32, 1, ' px') },
+      { label: 'codeFontFamily', hint: 'codeFontHint', control: <select aria-label={t('codeFontFamily')} value={p.codeFontFamily} onChange={(event) => update({ codeFontFamily: event.target.value as CodeFont })}>
+        {Object.entries(codeFonts).map(([id, font]) => <option key={id} value={id}>{id === 'mono' ? t('fontMono') : font.label}</option>)}</select> },
+      { label: 'codeFontSize', control: range('codeFontSize', 'codeFontSize', 10, 32, 1, ' px') },
+      { label: 'lineNumberFontFamily', control: <select aria-label={t('lineNumberFontFamily')} value={p.lineNumberFontFamily} onChange={(event) => update({ lineNumberFontFamily: event.target.value as EditorPreferences['lineNumberFontFamily'] })}>
+        <option value="code">{t('followCodeFont')}</option>
+        {Object.entries(codeFonts).map(([id, font]) => <option key={id} value={id}>{id === 'mono' ? t('fontMono') : font.label}</option>)}</select> },
+      { label: 'lineNumberFontSize', control: range('lineNumberFontSize', 'lineNumberFontSize', 10, 32, 1, ' px') },
+      { label: 'lineHeight', control: range('lineHeight', 'lineHeight', 1.2, 2.4, .05, '') },
+      { label: 'readableWidth', control: toggle('readableWidth', 'readableWidth') },
+      { label: 'lineWidth', control: range('lineWidth', 'lineWidth', 480, 1200, 40, ' px', !p.readableWidth) },
+    ],
+    files: [
+      { label: 'autosaveSetting', hint: 'autosaveHint', control: toggle('autosave', 'autosaveSetting') },
+      { label: 'autosaveDelay', control: range('autosaveDelay', 'autosaveDelay', 250, 5000, 250, ' ms', !p.autosave) },
+    ],
+  };
+  const query = search.trim().toLocaleLowerCase();
+  const matches = (...values: string[]) => !query || values.some((value) => value.toLocaleLowerCase().includes(query));
+  const current = categories.find(({ id }) => id === category)!;
+  const visible = query ? categories : [current];
+  let results = 0;
+  return <dialog ref={dialog} className="settings-dialog" aria-labelledby="settings-title" onClose={onClose}>
+    <div className="settings-frame">
+      <aside className="settings-sidebar">
+        <div className="settings-brand"><span className="settings-brand-icon"><Settings2 size={20} /></span><div><h2 id="settings-title">{t('settings')}</h2><small>MDEditor</small></div></div>
+        <div className="settings-search"><Search size={15} aria-hidden="true" /><input aria-label={t('searchSettings')} placeholder={t('searchSettings')} value={search} onChange={(event) => setSearch(event.target.value)} />
+          {search && <button className="icon-button" aria-label={t('close')} onClick={() => setSearch('')}><X size={13} /></button>}</div>
+        <nav aria-label={t('settings')}>{categories.map(({ id, title, icon: Icon }) => <button key={id} type="button" aria-current={category === id && !query ? 'page' : undefined}
+          onClick={() => { setCategory(id); setSearch(''); }}><Icon size={17} aria-hidden="true" />{t(title)}</button>)}</nav>
+        <div className="settings-sidebar-footer"><span role="status">{state.busy ? t('saving') : t('settingsSaved')}</span></div>
+      </aside>
+      <div className="settings-main">
+        <header className="settings-header"><div><p>{t('settingsSubtitle')}</p><h3>{query ? t('searchSettings').replace('…', '') : t(current.title)}</h3></div>
+          <button className="icon-button settings-close" type="button" title={t('close')} aria-label={t('close')} autoFocus onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button></header>
+        <fieldset className="settings-content" disabled={!state.ready}>
+          {visible.map(({ id, title, description }) => {
+            const pageMatch = matches(t(title), t(description));
+            const filtered = (rows[id] ?? []).filter(({ label, hint }) => pageMatch || matches(t(label), hint ? t(hint) : ''));
+            const showTheme = id === 'appearance' && (pageMatch || matches(t('theme'), t('nativeThemes'), ...builtInThemes.map(({ name }) => name), ...state.custom.map(({ name }) => name)));
+            const showImport = id === 'import' && (pageMatch || matches(t('mineruKey'), t('mineruLanguage')));
+            const showKeyboard = id === 'keyboard' && (pageMatch || matches(t('save'), t('findReplace'), t('bold'), t('italic')));
+            if (!filtered.length && !showTheme && !showImport && !showKeyboard) return null;
+            results++;
+            return <section className="settings-section" key={id}>
+              {query && <h3>{t(title)}</h3>}<p className="settings-description">{t(description)}</p>
+              {showTheme && <><ThemeGallery state={state} /><div className="settings-subheading">{t('typography')}</div></>}
+              {filtered.map(({ label, hint, control }) => <div className="setting-row" key={label}><div className="setting-label"><span>{t(label)}</span>{hint && <small>{t(hint)}</small>}</div><div className="setting-control">{control}</div></div>)}
+              {id === 'appearance' && filtered.length > 0 && <div className="typography-preview"><strong>{t('typographyPreview')}</strong><p>{t('previewSentence')}</p><code>const words = "Hello, world";</code></div>}
+              {id === 'files' && <p className="settings-note">{t('manualSaveHint')}</p>}
+              {showImport && <MineruSection state={state} />}
+              {showKeyboard && <ShortcutList />}
+            </section>;
+          })}
+          {results === 0 && <p className="settings-empty">{t('noSettingsResults')}</p>}
+          {state.errors.length > 0 && <ul className="theme-errors" role="alert">{state.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
+          {!query && ['general', 'editor', 'appearance', 'files'].includes(category) && <button type="button" className="reset-preferences" onClick={() => void state.update({ editor: { ...defaultEditorPreferences } })}><RotateCw size={13} />{t('resetEditorPreferences')}</button>}
+        </fieldset>
       </div>
-      <section className="appearance-settings" aria-labelledby="appearance-title">
-        <h3 id="appearance-title"><Palette size={16} aria-hidden="true" />{t('appearance')}</h3>
-        <div className="setting-row">
-          <label htmlFor="settings-theme">{t('theme')}</label>
-          <select id="settings-theme" value={state.preferences.theme} disabled={state.busy}
-            onChange={(event) => void state.update({ theme: event.target.value })}>
-            <optgroup label={t('builtIn')}>{builtInThemes.map(({ id, name }) => <option key={id} value={id}>
-              {id === 'system' ? t('systemTheme') : name}
-            </option>)}</optgroup>
-            {state.custom.length > 0 && <optgroup label={t('custom')}>{state.custom.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>}
-            {state.obsidian.length > 0 && <optgroup label="Obsidian">{state.obsidian.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>}
-          </select>
-        </div>
-        {state.directory && <div className="theme-directory"><span>{t('themeDirectory')}</span><code>{state.directory}</code></div>}
-        <button type="button" className="reload-themes" disabled={state.busy} onClick={() => void state.refresh()}>
-          <RotateCw size={14} aria-hidden="true" />{t('reloadThemes')}
-        </button>
-      </section>
-      <MineruSection state={state} />
-      {state.errors.length > 0 && <ul className="theme-errors" role="alert">{state.errors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
     </div>
   </dialog>;
 }
 
+function ThemeGallery({ state }: { state: SettingsState }) {
+  const t = useTranslation();
+  return <div className="theme-settings"><div className="theme-gallery" role="radiogroup" aria-label={t('theme')}>
+    {[...builtInThemes, ...state.custom].map((theme) => {
+      const base = 'base' in theme ? builtInThemes.find(({ id }) => id === theme.base) : theme;
+      const preview = 'preview' in theme ? theme.preview : { ...base?.preview, ...theme.colors };
+      const selected = state.preferences.theme === theme.id;
+      return <label className="theme-card" key={theme.id} data-selected={selected}>
+        <input type="radio" name="theme" aria-label={theme.id === 'system' ? t('systemTheme') : theme.name} checked={selected} onChange={() => void state.update({ theme: theme.id })} />
+        <span className="theme-swatch" style={{ '--swatch-background': preview.background, '--swatch-surface': preview.surface, '--swatch-text': preview.text, '--swatch-accent': preview.accent } as CSSProperties}>
+          <span className="swatch-sidebar" /><span className="swatch-document"><i /><i /><i /><b /></span>
+          {selected && <span className="swatch-check"><Check size={12} /></span>}
+        </span><span className="theme-name">{theme.id === 'system' ? t('systemTheme') : theme.name}</span></label>;
+    })}
+  </div><details className="theme-details"><summary>{t('custom')} · JSON v1</summary><p className="settings-note">{t('nativeThemesHint')}</p><p className="settings-note">{t('customThemesHint')}</p>
+    <div className="theme-directory"><code>{state.directory}</code></div><button type="button" className="reload-themes" disabled={state.busy} onClick={() => void state.refresh()}><RotateCw size={13} />{t('reloadThemes')}</button>
+  </details></div>;
+}
+
+function ShortcutList() {
+  const t = useTranslation();
+  const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl';
+  return <dl className="shortcut-list">{([
+    ['newNote', 'N'], ['openFile', 'O'], ['save', 'S'], ['saveAs', 'Shift + S'], ['bold', 'B'], ['italic', 'I'], ['findReplace', 'F'], ['settings', ','],
+  ] as const).map(([label, key]) => <div key={label}><dt>{t(label)}</dt><dd><kbd>{mod} + {key}</kbd></dd></div>)}</dl>;
+}
 function MineruSection({ state }: { state: SettingsState }) {
   const t = useTranslation();
   const [key, setKey] = useState(state.preferences.mineruKey);

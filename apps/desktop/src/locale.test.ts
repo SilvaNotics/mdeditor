@@ -23,6 +23,12 @@ it('translates each language by its declared position', () => {
   expect(translate('en', 'invalidTheme', { file: 'a.json' })).toBe('a.json: invalid theme');
 });
 
+it('names untitled documents in the selected language without a file extension', () => {
+  expect(translate('en', 'untitled')).toBe('Untitled');
+  expect(translate('zh', 'untitled')).toBe('未命名');
+  expect(translate('ja', 'untitled')).toBe('無題');
+});
+
 it('maps the errors the backend reports verbatim back to the selected language', () => {
   expect(localError(messages.diskConflict[0], 'zh')).toBe(messages.diskConflict[1]);
   expect(localError(messages.previewTooLarge[0], 'de')).toBe(messages.previewTooLarge[4]);

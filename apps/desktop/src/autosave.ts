@@ -5,6 +5,8 @@ type Write = () => Promise<boolean>;
 export class Autosave {
   private timer?: ReturnType<typeof setTimeout>;
   private pending?: Promise<boolean>;
+  private enabled = true;
+  private delay = AUTOSAVE_DELAY;
   error = '';
 
   constructor(private readonly needsWrite: () => boolean, private readonly write: Write, private readonly notify: () => void) {}
@@ -16,10 +18,19 @@ export class Autosave {
     this.timer = undefined;
   }
 
+  configure(enabled: boolean, delay: number) {
+    if (this.enabled === enabled && this.delay === delay) return;
+    this.enabled = enabled;
+    this.delay = delay;
+    this.changed();
+  }
+
   changed() {
     this.clearTimer();
-    if (this.writing || this.error || !this.needsWrite()) return;
-    this.timer = setTimeout(() => { void this.flush(); }, AUTOSAVE_DELAY);
+    if (!this.enabled || this.writing || this.error || !this.needsWrite()) return;
+    this.timer = setTimeout(() => {
+      if (this.needsWrite()) void this.run(this.write);
+    }, this.delay);
   }
 
   async flush() {

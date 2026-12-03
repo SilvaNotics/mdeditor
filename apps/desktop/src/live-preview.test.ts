@@ -8,6 +8,16 @@ import { markdownSupport } from './markdown-structure';
 
 const noRender: RenderMarkup = async () => { throw new Error('Only test widget selection'); };
 
+test('keeps code typography on every line while a fenced block is being edited', () => {
+  const doc = 'Text\n\n```js\nconst x = 1;\n\nconsole.log(x);\n```\n\nEnd';
+  const state = parsed(EditorState.create({ doc, selection: { anchor: doc.indexOf('const') }, extensions: [markdownSupport] }));
+  const lines: number[] = [];
+  liveDecorations(state, noRender).between(0, doc.length, (from, _to, value) => {
+    if (value.spec.class === 'live-code-line') lines.push(state.doc.lineAt(from).number);
+  });
+  expect(lines).toEqual([3, 4, 5, 6, 7]);
+});
+
 /**
  * Building a state parses at most twenty milliseconds synchronously, so on a loaded machine
  * `syntaxTree()` hands back a partially parsed document and these assertions would depend on the

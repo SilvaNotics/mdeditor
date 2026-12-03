@@ -1,8 +1,8 @@
+/* Native MDEditor palettes. Every built-in defines every supported color role.
+   Palette sources and authoring rules: docs/themes.md. */
+
 :root {
   color-scheme: light;
-  --syntax-keyword: #7a308f;
-  --syntax-string: #28613b;
-  --syntax-value: #915010;
   --background: #f6f8fb;
   --surface: #ffffff;
   --panel: #eef2f8;
@@ -17,7 +17,15 @@
   --error: #8a3924;
   --error-background: #fff1e5;
   --warning: #9e580d;
-  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --heading: #202b3d;
+  --link: #254fd5;
+  --quote: #52627a;
+  --highlight: #f6df94;
+  --syntax-keyword: #7a308f;
+  --syntax-string: #28613b;
+  --syntax-value: #915010;
+  --syntax-comment: #52627a;
+  --syntax-function: #254fd5;
   --series-1: #2f5fb3;
   --series-2: #a8541b;
   --series-3: #2f7a45;
@@ -27,11 +35,9 @@
   --series-7: #6b3fa0;
   --series-8: #6a5145;
 }
+
 :root[data-theme="midnight"] {
   color-scheme: dark;
-  --syntax-keyword: #d5a6f2;
-  --syntax-string: #a6d9a1;
-  --syntax-value: #fac182;
   --background: #161b25;
   --surface: #1c2330;
   --panel: #232d3e;
@@ -46,7 +52,15 @@
   --error: #ffb7a0;
   --error-background: #432b2b;
   --warning: #f2bf83;
-  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --heading: #e8edf6;
+  --link: #9bb6ff;
+  --quote: #b0bed2;
+  --highlight: #4e462b;
+  --syntax-keyword: #d5a6f2;
+  --syntax-string: #a6d9a1;
+  --syntax-value: #fac182;
+  --syntax-comment: #b0bed2;
+  --syntax-function: #9bb6ff;
   --series-1: #8fb8ff;
   --series-2: #f5b26b;
   --series-3: #7fd1a4;
@@ -56,7 +70,9 @@
   --series-7: #cfa6ea;
   --series-8: #d3a98a;
 }
+
 :root[data-theme="paper"] {
+  color-scheme: light;
   --background: #f4ede2;
   --surface: #fffaf1;
   --panel: #efe5d7;
@@ -71,7 +87,15 @@
   --error: #8e382e;
   --error-background: #f8e5d7;
   --warning: #875218;
-  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --heading: #332b25;
+  --link: #85513d;
+  --quote: #65564b;
+  --highlight: #f6df94;
+  --syntax-keyword: #7a308f;
+  --syntax-string: #28613b;
+  --syntax-value: #915010;
+  --syntax-comment: #65564b;
+  --syntax-function: #85513d;
   --series-1: #2f5fb3;
   --series-2: #a8541b;
   --series-3: #2f7a45;
@@ -81,11 +105,9 @@
   --series-7: #6b3fa0;
   --series-8: #6a5145;
 }
+
 :root[data-theme="evergreen"] {
   color-scheme: dark;
-  --syntax-keyword: #d5a6f2;
-  --syntax-string: #a6d9a1;
-  --syntax-value: #fac182;
   --background: #14221f;
   --surface: #1b2c28;
   --panel: #223832;
@@ -100,7 +122,15 @@
   --error: #ffb8a9;
   --error-background: #41312b;
   --warning: #e4bd86;
-  /* Categorical palette for charts; each hue stays legible on --panel. */
+  --heading: #e4f1ea;
+  --link: #9addba;
+  --quote: #b0c8be;
+  --highlight: #4e462b;
+  --syntax-keyword: #d5a6f2;
+  --syntax-string: #a6d9a1;
+  --syntax-value: #fac182;
+  --syntax-comment: #b0c8be;
+  --syntax-function: #9addba;
   --series-1: #8fb8ff;
   --series-2: #f5b26b;
   --series-3: #7fd1a4;
@@ -109,4 +139,214 @@
   --series-6: #e8d47a;
   --series-7: #cfa6ea;
   --series-8: #d3a98a;
+}
+
+:root[data-theme="latte"] {
+  color-scheme: light;
+  --background: #e6e9ef;
+  --surface: #eff1f5;
+  --panel: #e6e9ef;
+  --hover: #dce0e8;
+  --text: #4c4f69;
+  --muted: #5c5f77;
+  --border: #bcc0cc;
+  --accent: #8839ef;
+  --on-accent: #ffffff;
+  --code: #e6e9ef;
+  --selection: #ccd0da;
+  --error: #b10c30;
+  --error-background: #f5dce1;
+  --warning: #87530d;
+  --heading: #4c4f69;
+  --link: #1e66f5;
+  --quote: #5c5f77;
+  --highlight: #f3dda0;
+  --syntax-keyword: #8839ef;
+  --syntax-string: #2c7822;
+  --syntax-value: #9b4206;
+  --syntax-comment: #5c5f77;
+  --syntax-function: #1e66f5;
+  --series-1: #1e66f5;
+  --series-2: #9b4206;
+  --series-3: #2c7822;
+  --series-4: #d20f39;
+  --series-5: #12767b;
+  --series-6: #87530d;
+  --series-7: #8839ef;
+  --series-8: #9c3b7e;
+}
+
+:root[data-theme="mocha"] {
+  color-scheme: dark;
+  --background: #181825;
+  --surface: #1e1e2e;
+  --panel: #181825;
+  --hover: #313244;
+  --text: #cdd6f4;
+  --muted: #a6adc8;
+  --border: #45475a;
+  --accent: #cba6f7;
+  --on-accent: #1e1e2e;
+  --code: #181825;
+  --selection: #45475a;
+  --error: #f38ba8;
+  --error-background: #452b3b;
+  --warning: #f9e2af;
+  --heading: #cdd6f4;
+  --link: #89b4fa;
+  --quote: #a6adc8;
+  --highlight: #52452f;
+  --syntax-keyword: #cba6f7;
+  --syntax-string: #a6e3a1;
+  --syntax-value: #fab387;
+  --syntax-comment: #a6adc8;
+  --syntax-function: #89b4fa;
+  --series-1: #89b4fa;
+  --series-2: #fab387;
+  --series-3: #a6e3a1;
+  --series-4: #f38ba8;
+  --series-5: #94e2d5;
+  --series-6: #f9e2af;
+  --series-7: #cba6f7;
+  --series-8: #f5c2e7;
+}
+
+:root[data-theme="nord"] {
+  color-scheme: dark;
+  --background: #2e3440;
+  --surface: #2e3440;
+  --panel: #3b4252;
+  --hover: #434c5e;
+  --text: #eceff4;
+  --muted: #b8c2d6;
+  --border: #4c566a;
+  --accent: #88c0d0;
+  --on-accent: #2e3440;
+  --code: #3b4252;
+  --selection: #434c5e;
+  --error: #e6a0a7;
+  --error-background: #4a333e;
+  --warning: #ebcb8b;
+  --heading: #eceff4;
+  --link: #88c0d0;
+  --quote: #b8c2d6;
+  --highlight: #514c3c;
+  --syntax-keyword: #81a1c1;
+  --syntax-string: #a3be8c;
+  --syntax-value: #b48ead;
+  --syntax-comment: #b8c2d6;
+  --syntax-function: #88c0d0;
+  --series-1: #88c0d0;
+  --series-2: #d08770;
+  --series-3: #a3be8c;
+  --series-4: #e6a0a7;
+  --series-5: #8fbcbb;
+  --series-6: #ebcb8b;
+  --series-7: #b48ead;
+  --series-8: #81a1c1;
+}
+
+:root[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --background: #16161e;
+  --surface: #1a1b26;
+  --panel: #16161e;
+  --hover: #292e42;
+  --text: #c0caf5;
+  --muted: #a9b1d6;
+  --border: #414868;
+  --accent: #7aa2f7;
+  --on-accent: #1a1b26;
+  --code: #24283b;
+  --selection: #394b70;
+  --error: #f7768e;
+  --error-background: #452936;
+  --warning: #e0af68;
+  --heading: #c0caf5;
+  --link: #7dcfff;
+  --quote: #a9b1d6;
+  --highlight: #51402d;
+  --syntax-keyword: #bb9af7;
+  --syntax-string: #9ece6a;
+  --syntax-value: #ff9e64;
+  --syntax-comment: #9aa5ce;
+  --syntax-function: #7aa2f7;
+  --series-1: #7aa2f7;
+  --series-2: #ff9e64;
+  --series-3: #9ece6a;
+  --series-4: #f7768e;
+  --series-5: #73daca;
+  --series-6: #e0af68;
+  --series-7: #bb9af7;
+  --series-8: #7dcfff;
+}
+
+:root[data-theme="gruvbox-light"] {
+  color-scheme: light;
+  --background: #f2e5bc;
+  --surface: #fbf1c7;
+  --panel: #ebdbb2;
+  --hover: #d5c4a1;
+  --text: #3c3836;
+  --muted: #665c54;
+  --border: #bdae93;
+  --accent: #9d0006;
+  --on-accent: #fbf1c7;
+  --code: #ebdbb2;
+  --selection: #d5c4a1;
+  --error: #9d0006;
+  --error-background: #f3d4b5;
+  --warning: #875609;
+  --heading: #3c3836;
+  --link: #076678;
+  --quote: #665c54;
+  --highlight: #efd48c;
+  --syntax-keyword: #9d0006;
+  --syntax-string: #5d600b;
+  --syntax-value: #af3a03;
+  --syntax-comment: #665c54;
+  --syntax-function: #076678;
+  --series-1: #076678;
+  --series-2: #af3a03;
+  --series-3: #5d600b;
+  --series-4: #9d0006;
+  --series-5: #356344;
+  --series-6: #875609;
+  --series-7: #8f3f71;
+  --series-8: #665c54;
+}
+
+:root[data-theme="gruvbox-dark"] {
+  color-scheme: dark;
+  --background: #1d2021;
+  --surface: #282828;
+  --panel: #1d2021;
+  --hover: #3c3836;
+  --text: #ebdbb2;
+  --muted: #bdae93;
+  --border: #504945;
+  --accent: #fabd2f;
+  --on-accent: #282828;
+  --code: #32302f;
+  --selection: #504945;
+  --error: #fb4934;
+  --error-background: #4c2d27;
+  --warning: #fabd2f;
+  --heading: #ebdbb2;
+  --link: #83a598;
+  --quote: #bdae93;
+  --highlight: #57492c;
+  --syntax-keyword: #fb4934;
+  --syntax-string: #b8bb26;
+  --syntax-value: #d3869b;
+  --syntax-comment: #bdae93;
+  --syntax-function: #83a598;
+  --series-1: #83a598;
+  --series-2: #fe8019;
+  --series-3: #b8bb26;
+  --series-4: #fb4934;
+  --series-5: #8ec07c;
+  --series-6: #fabd2f;
+  --series-7: #d3869b;
+  --series-8: #bdae93;
 }

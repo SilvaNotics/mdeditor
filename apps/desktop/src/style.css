@@ -174,10 +174,12 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 /* A pane keeps its own wheel and touch scrolling: when it reaches an end the gesture stops instead
    of chaining to the window and dragging the bar and the side panels along. */
 .cm-editor .cm-scroller, .preview-scroll, .tree-scroll, .outline { overscroll-behavior: contain; }
-.cm-editor .cm-scroller { font-family: var(--mono); font-size: .88rem; line-height: 1.65; }
+.cm-editor .cm-scroller { font-family: var(--code-font, var(--mono)); font-size: var(--code-size, 14px); line-height: 1.65; }
 .cm-editor .cm-content { padding-block: .9rem; }
 .cm-editor .cm-line { padding-inline: .65rem; }
 .cm-editor .cm-gutters { background: var(--background); color: var(--muted); border-color: var(--border); }
+.cm-editor .cm-lineNumbers { font-family: var(--line-number-font, var(--code-font, var(--mono))); font-size: var(--line-number-size, 12px); }
+.cm-editor .cm-lineNumbers .cm-gutterElement { line-height: calc(var(--code-size, 14px) * 1.65); }
 .cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: var(--hover); }
 .cm-editor.cm-focused { outline: none; }
 .cm-editor .cm-cursor { border-color: var(--text); }
@@ -202,8 +204,8 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 /* The browser default for mark is opaque yellow, which fights every dark theme. */
 .rendered mark { color: var(--text); background: color-mix(in srgb, var(--accent) 26%, transparent); padding: .05em .2em; border-radius: .15rem; }
 .rendered th { background: var(--panel); font-weight: 600; }
-.rendered code { font-family: var(--mono); background: var(--code); padding: .1em .25em; border-radius: .2rem; }
-.rendered pre { max-width: 100%; padding: .8rem; background: var(--code); overflow-x: auto; /* A scrollbar inherits its cursor from the box it scrolls, and the widget sets a text cursor, so the bar showed an I-beam while dragging. */ cursor: default; }
+.rendered code { font-family: var(--code-font, var(--mono)); font-size: var(--code-size, 14px); background: var(--code); padding: .1em .25em; border-radius: .2rem; }
+.rendered pre { max-width: 100%; padding: .8rem; font-family: var(--code-font, var(--mono)); font-size: var(--code-size, 14px); background: var(--code); overflow-x: auto; /* A scrollbar inherits its cursor from the box it scrolls, and the widget sets a text cursor, so the bar showed an I-beam while dragging. */ cursor: default; }
 /* A wide table scrolls on its own instead of widening the whole editor. */
 .table-scroll { max-width: 100%; margin-block: .9rem; overflow-x: auto; cursor: default; }
 .table-scroll > table { margin-block: 0; }
@@ -245,7 +247,8 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 .live-em { font-style: italic; }
 .live-strong { font-weight: 700; }
 .live-del { text-decoration: line-through; }
-.live-code { font-family: var(--mono); background: var(--code); padding-inline: .16em; border-radius: .2rem; }
+.live-code { font-family: var(--code-font, var(--mono)); font-size: var(--code-size, 14px); background: var(--code); padding-inline: .16em; border-radius: .2rem; }
+.cm-editor .live-code-line { font-family: var(--code-font, var(--mono)); font-size: var(--code-size, 14px); }
 .live-link { color: var(--accent); text-decoration: underline; text-underline-offset: .16em; }
 .live-link[data-href] { cursor: pointer; }
 .live-quote { color: var(--muted); border-inline-start: 2px solid var(--border); padding-inline-start: .45rem !important; }
@@ -315,16 +318,6 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 .command-list button { display: flex; align-items: center; gap: .45rem; border: 0; background: transparent; text-align: start; width: 100%; white-space: nowrap; }
 .command-list hr, .command-section + .command-section { border: 0; border-top: 1px solid var(--border); margin: .22rem 0 0; padding-top: .22rem; }
 .settings-trigger { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .35rem; border: 0; background: transparent; text-align: start; color: var(--muted); }
-.settings-dialog { width: min(33rem, calc(100vw - 2rem)); padding: 0; }
-.settings-header { display: flex; align-items: center; justify-content: space-between; padding: .85rem 1.1rem; border-bottom: 1px solid var(--border); }
-.settings-content { display: grid; gap: 1rem; padding: 1rem 1.1rem 1.2rem; }
-.setting-row { display: grid; grid-template-columns: 1fr minmax(0, 1fr); align-items: center; gap: 1rem; font-size: .86rem; }
-.setting-row select { padding: .42rem .55rem; min-width: 0; width: 100%; border: 1px solid var(--border); border-radius: .35rem; background: var(--background); }
-.appearance-settings { border-top: 1px solid var(--border); display: grid; gap: .75rem; padding-top: .85rem; }
-.appearance-settings h3 { display: flex; align-items: center; gap: .46rem; margin: 0; font-size: .87rem; }
-.theme-directory { display: grid; gap: .33rem; color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
-.theme-directory code { padding: .38rem .5rem; background: var(--code); border-radius: .35rem; }
-.reload-themes { justify-self: start; display: inline-flex; align-items: center; gap: .45rem; }
 .cm-panels { color: var(--text); background: var(--background); }
 .cm-editor .cm-panel.cm-search { font: .78rem Inter, system-ui, sans-serif; padding: .35rem 1.7rem .35rem .5rem; }
 .cm-editor .cm-search input.cm-textfield, .cm-editor .cm-search button.cm-button { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .28rem; }
@@ -419,3 +412,18 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
   #print-root pre, #print-root table, #print-root img { break-inside: avoid; }
   @page { size: A4; margin: 20mm; }
 }
+
+/* Preferences share typography between reading and live editing. */
+.app[data-statusbar="false"] { grid-template-rows: 2.8rem minmax(0, 1fr) 0; }
+.app[data-platform="mac"][data-statusbar="false"] { grid-template-rows: 3.25rem minmax(0, 1fr) 0; }
+.reading { max-width: var(--document-width, 45rem); }
+.editor-host[data-mode="live"] .cm-content { max-width: var(--document-width, 51rem); width: 100%; }
+.rendered :is(h1,h2,h3,h4,h5,h6), :is(.live-heading-1,.live-heading-2,.live-heading-3,.live-heading-4,.live-heading-5,.live-heading-6) { color: var(--heading); }
+.rendered a, .live-link { color: var(--link); }
+.rendered blockquote, .live-quote { color: var(--quote); }
+.rendered mark, .live-highlight { color: var(--text); background: var(--highlight); }
+.hljs-comment, .hljs-quote { color: var(--syntax-comment); }
+.hljs-title, .hljs-type, .hljs-built_in, .hljs-title.function_ { color: var(--syntax-function); }
+.format-toolbar { display: flex; flex: none; align-items: center; gap: .12rem; padding: .25rem .6rem; border-bottom: 1px solid var(--border); overflow-x: auto; background: var(--surface); }
+.format-toolbar .icon-button { width: 1.8rem; height: 1.65rem; }
+.format-toolbar .icon-button[aria-pressed="true"] { color: var(--accent); background: var(--selection); }

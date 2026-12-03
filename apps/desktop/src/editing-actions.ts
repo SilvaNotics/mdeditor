@@ -1,26 +1,55 @@
 import { redo, undo } from '@codemirror/commands';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { keymap, type Command } from '@codemirror/view';
 import { Bold, Code2, FileCode2, Heading1, Heading2, Heading3, Italic, Link2, List, ListOrdered, ListTodo, Minus, Quote, Redo2, Search, Strikethrough, Undo2, type LucideIcon } from 'lucide-react';
 import { translate, type Language, type Message } from './locale';
 
+const inlineNodes: Record<string, string> = { '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '`': 'InlineCode' };
+
+/** One parsed span must contain the whole selection, including any selected delimiters. */
+function inlineSpan(state: EditorState, from: number, to: number, name: string) {
+  const tree = ensureSyntaxTree(state, to, 50) ?? syntaxTree(state);
+  const cursor = tree.resolveInner(from, 1).cursor();
+  do {
+    const node = cursor.node;
+    if (node.name === name && node.from <= from && node.to >= to
+        && (from !== to || from > node.from && to < node.to)) return node;
+    // Selecting ***text*** includes the outer emphasis marks as well as the inner bold span.
+    if (Object.values(inlineNodes).includes(node.name) && node.from === from && node.to === to
+        && node.firstChild && node.lastChild) {
+      return inlineSpan(state, node.firstChild.to, node.lastChild.from, name);
+    }
+  } while (cursor.parent());
+  return null;
+}
+
 function wrap(prefix: string, suffix = prefix): StateCommand {
   return ({ state, dispatch }) => {
     if (state.readOnly) return false;
     const edit = state.changeByRange((range) => {
       const selected = state.sliceDoc(range.from, range.to);
-      if (!range.empty && selected.startsWith(prefix) && selected.endsWith(suffix)
-          && selected.length >= prefix.length + suffix.length) {
-        const insert = selected.slice(prefix.length, selected.length - suffix.length);
-        return { changes: { from: range.from, to: range.to, insert }, range: EditorSelection.range(range.from, range.from + insert.length) };
+      const nodeName = inlineNodes[prefix];
+      const span = nodeName ? inlineSpan(state, range.from, range.to, nodeName) : null;
+      if (span?.firstChild && span.lastChild) {
+        const changes = state.changes([
+          { from: span.firstChild.from, to: span.firstChild.to },
+          { from: span.lastChild.from, to: span.lastChild.to },
+        ]);
+        return { changes, range: range.map(changes) };
       }
-      if (prefix === suffix && prefix !== '`' && range.from >= prefix.length
+      // A freshly inserted empty pair has no parsed span yet. A second click still cancels it.
+      if (range.empty && prefix === suffix && prefix !== '`' && range.from >= prefix.length
           && state.sliceDoc(range.from - prefix.length, range.from) === prefix
           && state.sliceDoc(range.to, range.to + suffix.length) === suffix) {
         const from = range.from - prefix.length;
-        return { changes: { from, to: range.to + suffix.length, insert: selected },
-          range: EditorSelection.range(from, from + selected.length) };
+        return { changes: { from, to: range.to + suffix.length, insert: '' }, range: EditorSelection.cursor(from) };
+      }
+      if (!inlineNodes[prefix] && !range.empty && selected.startsWith(prefix) && selected.endsWith(suffix)
+          && selected.length >= prefix.length + suffix.length) {
+        const insert = selected.slice(prefix.length, selected.length - suffix.length);
+        return { changes: { from: range.from, to: range.to, insert }, range: EditorSelection.range(range.from, range.from + insert.length) };
       }
       const start = range.from + prefix.length;
       return {
@@ -152,14 +181,6 @@ export interface FormatState {
   link: boolean;
 }
 
-function marked(text: string, from: number, to: number, mark: string): boolean {
-  if (text.slice(Math.max(0, from - mark.length), from) === mark
-      && text.slice(to, to + mark.length) === mark) {
-    return true;
-  }
-  return (text.slice(0, from).split(mark).length - 1) % 2 === 1;
-}
-
 /** The formatting the Format menu should tick for the current selection. */
 export function formatState(state: EditorState): FormatState {
   const range = state.selection.main;
@@ -175,10 +196,10 @@ export function formatState(state: EditorState): FormatState {
       : bulletMark.test(text) ? 'bullets'
       : numberMark.test(text) ? 'numbers'
       : null,
-    bold: marked(text, offset, end, '**'),
-    italic: !marked(text, offset, end, '**') && marked(text, offset, end, '*'),
-    strikethrough: marked(text, offset, end, '~~'),
-    code: marked(text, offset, end, '`'),
+    bold: Boolean(inlineSpan(state, range.from, range.to, 'StrongEmphasis')),
+    italic: Boolean(inlineSpan(state, range.from, range.to, 'Emphasis')),
+    strikethrough: Boolean(inlineSpan(state, range.from, range.to, 'Strikethrough')),
+    code: Boolean(inlineSpan(state, range.from, range.to, 'InlineCode')),
     link: /\[[^\]]*\]\([^)]*\)/.test(text.slice(offset, end))
       || (text.slice(Math.max(0, offset - 1), offset) === '[' && text.slice(end, end + 2) === ']('),
   };

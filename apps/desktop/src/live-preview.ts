@@ -131,6 +131,9 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
     const fullLines = (first.from === from || !state.sliceDoc(first.from, from).trim()) && last.to === to;
     if (blockWidgets.has(name)) {
       if (!active && fullLines && node.parent?.type.isTop) rich(first.from, to, true);
+      else if (name === 'FencedCode' || name === 'CodeBlock') {
+        for (let number = first.number; number <= last.number; number++) line(state.doc.line(number).from, 'code-line');
+      }
       return false;
     }
     if (name === 'Image' || name === 'MathSpan' || name === 'MarkSpan') {

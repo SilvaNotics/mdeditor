@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
 import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
@@ -9,20 +9,23 @@ import { listen } from '@tauri-apps/api/event';
 import { exit } from '@tauri-apps/api/app';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { decodeDocument, defaultFormat, encodeDocument, type DocumentFormat } from './document-format';
-import { editorState, presentation, sourcePresentation } from './editor';
-import { buildPreview, linkTarget, type PreviewOptions } from './preview';
+import { editorState, editorPreferences, editorOptions, presentation, sourcePresentation } from './editor';
+import type { PreviewOptions } from './preview';
+import { linkTarget } from './external-link';
 import { taskToggle } from './tasks';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
 import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
 import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
-import { FileTree, workspaceParts, type FileInfo, type Folder, type MutationResult, type OpenedFile } from './workspace';
+import { displayName, FileTree, workspaceParts, type FileInfo, type Folder, type MutationResult, type OpenedFile } from './workspace';
 import { foldsChanged, foldsOf, parseSession, restoreFolds, type Session, type SessionFolds } from './session';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { outlineRows, outlineTree } from './outline';
 import { livePreview } from './live-preview';
 import { Autosave } from './autosave';
-import { SettingsDialog, useSettings, type SettingsState } from './settings';
+import { useSettings, type SettingsState } from './settings-state';
+import { defaultEditorPreferences, type EditorPreferences } from './preferences';
+
 import { languageContext, localError, useTranslation } from './locale';
 import { bulletCommand, codeBlockCommand, dividerCommand, editItems, editorLanguage, editorPhrases, formatState, headingCommands, imageCommand, inlineCommands, insertTable, numberCommand, quoteCommand, taskCommand, type FormatState } from './editing-actions';
 import { Menu } from './menu';
@@ -30,6 +33,9 @@ import { panelLimit, SidebarResize } from './sidebar-resize';
 import { previewSlot } from './tabs';
 import { ContextMenu, type MenuRow } from './context-menu';
 import './style.css';
+
+const SettingsDialog = lazy(() => import('./settings'));
+const buildPreview: typeof import('./preview')['buildPreview'] = async (...args) => (await import('./preview')).buildPreview(...args);
 
 type Choice = 'save' | 'saveAs' | 'discard' | 'cancel';
 type Action = 'new' | 'open' | 'folder' | 'closeFolder' | 'refresh' | 'save' | 'saveAs' | 'closeTab' | 'closeWindow' | 'quit';
@@ -58,25 +64,27 @@ class Tab {
   // click, on the first edit, or when it is the tab a new note opens beside.
   preview: boolean;
 
-  constructor(notify: () => void, opened?: OpenedFile, preview = true) {
+  constructor(notify: () => void, opened?: OpenedFile, preview = true, preferences = defaultEditorPreferences) {
     const document = opened ? decodeDocument(opened.text) : { text: '', format: defaultFormat };
     this.state = editorState(document.text);
     this.saved = this.state.doc;
     this.format = document.format;
     this.file = opened?.file ?? null;
     this.preview = preview;
+    this.mode = preferences.defaultMode;
     this.autosave = new Autosave(() => this.file !== null && this.dirty, () => this.write(false), notify);
+    this.autosave.configure(preferences.autosave, preferences.autosaveDelay);
   }
 
   get name() { return this.file?.name ?? (this.label ? `${this.label}.md` : 'Untitled.md'); }
   get dirty() { return !this.state.doc.eq(this.saved); }
 
-  async write(saveAs: boolean) {
+  async write(saveAs: boolean, suggestedName = this.name) {
     const snapshot = this.state.doc;
     if (this.file && !saveAs && !this.dirty) return true;
     const result = await invoke<FileInfo | null>('save_document', {
       id: this.file?.id ?? null, text: encodeDocument(snapshot.toString(), this.format), saveAs,
-      name: this.file ? null : this.name,
+      suggested: this.file ? null : suggestedName,
     });
     if (!result) return false;
     this.file = result;
@@ -92,8 +100,13 @@ function imageLoader(id: number | undefined) {
 function App({ settings }: { settings: SettingsState }) {
   const t = useTranslation();
   const { language } = settings.preferences;
-  const localName = (tab: Tab) => tab.welcome ? t('untitled') : tab.name;
+  const localName = (tab: Tab) => displayName(tab.file?.name ?? (tab.label || t('untitled')));
   const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sessionReady, setSessionReady] = useState(() => !isTauri());
+  const openSettings = () => setSettingsOpen(true);
+  const preferencesRef = useRef<EditorPreferences>(settings.preferences.editor);
+  preferencesRef.current = settings.preferences.editor;
   const editorHost = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView>(null);
   const previewHost = useRef<HTMLElement>(null);
@@ -104,11 +117,13 @@ function App({ settings }: { settings: SettingsState }) {
   const keepNext = useRef<string | null>(null);
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   const [tabs, setTabs] = useState(() => {
-    const first = new Tab(redraw);
+    const first = new Tab(redraw, undefined, true, preferencesRef.current);
     first.welcome = true;
     return [first];
   });
   const [active, setActive] = useState(tabs[0]!);
+  const currentTabs = useRef({ tabs, active });
+  currentTabs.current = { tabs, active };
   const [folder, setFolder] = useState<Folder | null>(null);
   const [refresh, bumpRefresh] = useReducer((count: number) => count + 1, 0);
   const [previewQueue] = useState(() => new PreviewQueue());
@@ -146,6 +161,7 @@ function App({ settings }: { settings: SettingsState }) {
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
   const reading = active.mode === 'reading';
+  const currentFormat = formatState(active.state);
   const position = active.state.selection.main.head;
   const document = active.state.doc;
   const line = document.lineAt(position);
@@ -226,11 +242,28 @@ function App({ settings }: { settings: SettingsState }) {
       }),
     ];
     editor.current?.dispatch({ effects: presentation.reconfigure(extension) });
-  }, [active, active.mode, fileId, reading, renderDiagrams, language]);
+  }, [active, active.mode, fileId, reading, renderDiagrams, language, settings.themeEpoch]);
 
   useLayoutEffect(() => {
     editor.current?.dispatch({ effects: editorLanguage.reconfigure(editorPhrases(language)) });
   }, [active, language, reading]);
+
+  useLayoutEffect(() => {
+    editor.current?.dispatch({ effects: editorPreferences.reconfigure(editorOptions(settings.preferences.editor, active.mode === 'source')) });
+  }, [active, active.mode, reading, settings.preferences.editor]);
+
+  useEffect(() => {
+    for (const tab of tabs) tab.autosave.configure(settings.preferences.editor.autosave, settings.preferences.editor.autosaveDelay);
+  }, [tabs, settings.preferences.editor.autosave, settings.preferences.editor.autosaveDelay]);
+
+  useEffect(() => {
+    if (!settings.ready) return;
+    const first = tabs[0];
+    if (tabs.length === 1 && first?.welcome && !first.dirty) {
+      first.mode = settings.preferences.editor.defaultMode;
+      redraw();
+    }
+  }, [settings.ready]);
 
   useEffect(() => {
     if (reading || !showOutline) return;
@@ -315,12 +348,14 @@ function App({ settings }: { settings: SettingsState }) {
   }
 
   async function canLeave(tab: Tab) {
-    if (tab.file && await tab.autosave.flush()) return true;
+    if (tab.file && preferencesRef.current.autosave && await tab.autosave.flush()) return true;
     if (!tab.dirty) return true;
     const choice = await askToSave(tab);
     if (choice === 'discard') return true;
     if (choice === 'cancel') return false;
-    return tab.autosave.run(() => tab.write(choice === 'saveAs'));
+    const saved = await tab.autosave.run(() => tab.write(choice === 'saveAs', `${localName(tab)}.md`));
+    // The reading pane can still change tasks while the write is pending.
+    return saved && await tab.autosave.flush();
   }
 
   /** Save every dirty tab (asking as needed) and record the session before a window action. */
@@ -341,7 +376,7 @@ function App({ settings }: { settings: SettingsState }) {
       setActive(existing);
       return;
     }
-    const tab = new Tab(redraw, opened, preview);
+    const tab = new Tab(redraw, opened, preview, preferencesRef.current);
     const slot = opened && preview ? previewSlot(tabs) : -1;
     if (slot !== -1) {
       const replaced = tabs[slot]!;
@@ -385,7 +420,7 @@ function App({ settings }: { settings: SettingsState }) {
         }
       }
       if (!next.length) {
-        const first = new Tab(redraw);
+        const first = new Tab(redraw, undefined, true, preferencesRef.current);
         first.welcome = true;
         next.push(first);
       }
@@ -410,7 +445,7 @@ function App({ settings }: { settings: SettingsState }) {
         if (keep) keepNext.current = null;
         openTab(opened, preview && !keep);
       } else if (action === 'save' || action === 'saveAs') {
-        await tab.autosave.run(() => tab.write(action === 'saveAs'));
+        await tab.autosave.run(() => tab.write(action === 'saveAs', `${localName(tab)}.md`));
       } else if (action === 'open') {
         const opened = await invoke<OpenedFile | null>('open_document');
         if (opened) openTab(opened);
@@ -430,7 +465,7 @@ function App({ settings }: { settings: SettingsState }) {
         if (tab.file) await invoke('close_document', { id: tab.file.id });
         const next = tabs.filter((item) => item !== tab);
         if (!next.length) {
-          const first = new Tab(redraw);
+          const first = new Tab(redraw, undefined, true, preferencesRef.current);
           first.welcome = true;
           next.push(first);
         }
@@ -464,7 +499,7 @@ function App({ settings }: { settings: SettingsState }) {
   }
 
   function draft(title: string, markdown: string) {
-    const tab = new Tab(redraw);
+    const tab = new Tab(redraw, undefined, true, preferencesRef.current);
     tab.label = title;
     tab.state = editorState(markdown);
     // The saved snapshot stays empty, so a draft the user never names still asks to be saved.
@@ -490,7 +525,7 @@ function App({ settings }: { settings: SettingsState }) {
         kind,
         markdown: active.state.doc.toString(),
         source: active.file?.path ?? null,
-        suggested: active.name,
+        suggested: `${localName(active)}.md`,
       });
       if (!result) return;
       const name = result.path.split(/[\\/]/).pop() ?? result.path;
@@ -515,7 +550,7 @@ function App({ settings }: { settings: SettingsState }) {
       const root = window.document.getElementById('print-root');
       if (!root) throw new Error('The print container is missing');
       root.className = 'rendered print-root';
-      root.dataset.title = active.name;
+      root.dataset.title = localName(active);
       root.replaceChildren(fragment);
       const images = Array.from(root.querySelectorAll('img'));
       await Promise.all(images.map((image) => image.complete ? Promise.resolve() : new Promise<void>((resolve) => {
@@ -526,7 +561,7 @@ function App({ settings }: { settings: SettingsState }) {
       try {
         if (await invoke<boolean>('pdf_support')) {
           const path = await invoke<string | null>('export_pdf', {
-            suggested: active.name.replace(/\.md$/i, '') + '.pdf',
+            suggested: `${localName(active)}.pdf`,
           });
           if (path) setNotice(t('exported', { name: path.split(/[\\/]/).pop() ?? path }));
         } else {
@@ -536,7 +571,7 @@ function App({ settings }: { settings: SettingsState }) {
             kind: 'pdf',
             markdown: active.state.doc.toString(),
             source: active.file?.path ?? null,
-            suggested: active.name.replace(/\.md$/i, '') + '.pdf',
+            suggested: `${localName(active)}.pdf`,
           });
           if (result) {
             const name = result.path.split(/[\\/]/).pop() ?? result.path;
@@ -603,6 +638,7 @@ function App({ settings }: { settings: SettingsState }) {
         openTab({ file: result.file, text: result.markdown }, false);
         // The Rust side wrote the note (and its image folder) straight to disk, so the tree has to
         // re-list the folder or the imported document only exists as a tab.
+        if (folder) setFolder({ ...folder, entries: await invoke<Folder['entries']>('list_workspace', { parts: [] }) });
         bumpRefresh();
       } else draft(result.title, result.markdown);
       setNotice(t('importDone', { name: result.title }));
@@ -714,7 +750,7 @@ function App({ settings }: { settings: SettingsState }) {
   function openDefault(opened: OpenedFile) {
     const only = tabs.length === 1 ? tabs[0] : undefined;
     if (only && only.welcome && !only.file && !only.dirty) {
-      const tab = new Tab(redraw, opened, false);
+      const tab = new Tab(redraw, opened, false, preferencesRef.current);
       setTabs([tab]);
       setActive(tab);
       return;
@@ -748,7 +784,7 @@ function App({ settings }: { settings: SettingsState }) {
     for (const path of remembered.tabs) {
       try {
         const opened = await invoke<OpenedFile>('open_path', { path });
-        const tab = new Tab(redraw, opened, false);
+        const tab = new Tab(redraw, opened, false, preferencesRef.current);
         tab.state = restoreFolds(tab.state, remembered.folds[path]);
         restored.push(tab);
       } catch {
@@ -767,15 +803,21 @@ function App({ settings }: { settings: SettingsState }) {
       bumpRefresh();
     }
     if (!restored.length) return false;
-    setTabs(restored);
-    setActive(restored[Math.max(0, Math.min(remembered.active, restored.length - 1))]!);
+    // Startup I/O must not replace a draft edited or a file opened in the meantime.
+    const current = currentTabs.current;
+    const kept = current.tabs.filter((tab) => !tab.welcome || tab.dirty);
+    const next = [...kept, ...restored.filter((tab) => !kept.some((existing) => existing.file?.id === tab.file!.id))];
+    const selected = restored[Math.max(0, Math.min(remembered.active, restored.length - 1))]!;
+    setTabs(next);
+    setActive(kept.includes(current.active) ? current.active
+      : next.find((tab) => tab.file?.id === selected.file!.id)!);
     return true;
   }
 
   // Written on a debounce and again before quitting. The window is part of it; settings.json stays
   // untouched so a tab or window move never rewrites the user's preferences.
   async function persistSession() {
-    if (!isTauri()) return;
+    if (!isTauri() || !sessionReady) return;
     try {
       const remembered = getCurrentWindow();
       const [size, maximized] = await Promise.all([remembered.innerSize(), remembered.isMaximized()]);
@@ -802,21 +844,22 @@ function App({ settings }: { settings: SettingsState }) {
   }
 
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !settings.ready) return;
     let stop: (() => void) | undefined;
     let disposed = false;
-    void listen<OpenedFile>('open-file', (event) => {
+    const registering = listen<OpenedFile>('open-file', (event) => {
       openDefaultRef.current(event.payload);
       // The event already carried this file, and the page will not read the queue again: drain it
       // so a later second launch does not keep queueing documents nothing takes.
       void invoke('take_pending_files').catch(() => {});
     })
-      .then((unlisten) => { stop = unlisten; })
+      .then((unlisten) => { if (disposed) unlisten(); else stop = unlisten; })
       .catch((error) => setFileError(String(error)));
     // Restore after the listener is registered, so a macOS open event that arrives during the
     // launch is queued in PendingFiles and not lost. A file named on the command line wins over the
     // remembered documents: the app opens that file and keeps only the layout.
     void (async () => {
+      await registering;
       const [raw, startup, pending] = await Promise.all([
         invoke<string | null>('load_session').catch(() => null),
         invoke<OpenedFile | null>('open_startup_file').catch(() => null),
@@ -831,32 +874,32 @@ function App({ settings }: { settings: SettingsState }) {
         return;
       }
       if (!remembered) return;
-      await restoreDocuments(remembered);
+      if (preferencesRef.current.restoreSession) await restoreDocuments(remembered);
       applyLayout(remembered);
-    })().catch((error) => setFileError(String(error)));
+    })().catch((error) => setFileError(String(error))).finally(() => { if (!disposed) setSessionReady(true); });
     return () => {
       disposed = true;
       stop?.();
     };
-  }, []);
+  }, [settings.ready]);
 
   // Remember the last session shortly after anything that belongs to it changes. The window size
   // has its own signal because resizing changes no React state.
   const persistRef = useRef(persistSession);
   persistRef.current = persistSession;
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !sessionReady) return;
     const timer = window.setTimeout(() => { void persistSession(); }, 500);
     return () => window.clearTimeout(timer);
-  }, [tabs, active, folder, expanded, showFiles, showOutline, filesWidth, outlineWidth, foldEpoch]);
+  }, [tabs, active, folder, expanded, showFiles, showOutline, filesWidth, outlineWidth, foldEpoch, sessionReady]);
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!isTauri() || !sessionReady) return;
     let stop: (() => void) | undefined;
     void getCurrentWindow().onResized(() => { void persistRef.current(); })
       .then((unlisten) => { stop = unlisten; })
       .catch(() => {});
     return () => stop?.();
-  }, []);
+  }, [sessionReady]);
 
   // A frameless window cannot borrow the OS title bar colour, so the app draws its own. If the
   // platform refuses, the native frame stays and the app keeps its own chrome out of the way.
@@ -931,7 +974,7 @@ function App({ settings }: { settings: SettingsState }) {
         { id: 'exportWord', text: text('exportWord'), enabled: !working, action: () => void exportMarkdownRef.current('word') },
       ] },
       { item: 'Separator' },
-      { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => settingsDialog.current?.showModal() },
+      { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => openSettings() },
     ];
     const edit: MenuEntry[] = [];
     for (const section of editItems) {
@@ -970,7 +1013,7 @@ function App({ settings }: { settings: SettingsState }) {
       const key = event.key.toLowerCase();
       if (key === ',') {
         event.preventDefault();
-        settingsDialog.current?.showModal();
+        openSettings();
         return;
       }
       const action = key === 's' ? (event.shiftKey ? 'saveAs' : 'save')
@@ -998,6 +1041,7 @@ function App({ settings }: { settings: SettingsState }) {
   }, []);
 
   return <div className="app" data-files={showFiles} data-outline={showOutline}
+    data-statusbar={settings.preferences.editor.showStatusBar}
     data-platform={nativeChrome ? 'mac' : 'desktop'} data-menubar={nativeChrome && nativeMenu ? 'native' : 'app'}
     style={{ '--files-width': `${dockedFilesWidth}px`, '--outline-width': `${dockedOutlineWidth}px` } as CSSProperties}>
     <header className="tab-strip" onPointerDown={windowDrag.onPointerDown}
@@ -1039,7 +1083,7 @@ function App({ settings }: { settings: SettingsState }) {
                 </div>
               </div>
               <hr />
-              <button type="button" disabled={working} onClick={() => { close(); settingsDialog.current?.showModal(); }}>
+              <button type="button" disabled={working} onClick={() => { close(); openSettings(); }}>
                 <Settings2 size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
               </button>
             </div>}
@@ -1128,7 +1172,7 @@ function App({ settings }: { settings: SettingsState }) {
         // remember the request so that open keeps the tab instead.
         if (!preview) keepNext.current = parts.join('\u0000');
         void perform(parts, active, preview);
-      }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => settingsDialog.current?.showModal()}>
+      }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => openSettings()}>
         <Settings2 size={16} aria-hidden="true" />{t('settings')}
       </button>} />
     <main className="workspace">
@@ -1167,6 +1211,17 @@ function App({ settings }: { settings: SettingsState }) {
             : importProgress.stage === 'downloading' ? 'importDownloading' : 'importProcessing')}</span>
           {importProgress.totalPages > 0 && <span>{t('importPages', { done: importProgress.extractedPages, total: importProgress.totalPages })}</span>}
           <button type="button" onClick={() => { void invoke('cancel_import').catch(() => {}); }}>{t('cancel')}</button>
+        </div>}
+        {settings.preferences.editor.showToolbar && !reading && <div className="format-toolbar" role="toolbar" aria-label={t('showToolbar')}>
+          {editItems.flat().filter(({ label }) => !['undo', 'redo', 'findReplace'].includes(label)).map(({ label, command, icon: Icon, level }) => {
+            const pressed = label === 'heading' ? currentFormat.heading === level
+              : label === 'bullets' || label === 'numbers' || label === 'tasks' ? currentFormat.list === label
+              : label === 'inlineCode' ? currentFormat.code
+              : label === 'bold' || label === 'italic' || label === 'strikethrough' || label === 'link' || label === 'quote' ? currentFormat[label] : undefined;
+            return <button type="button" className="icon-button" key={`${label}-${level ?? ''}`} aria-pressed={pressed}
+            title={label === 'heading' ? t(label, { level: level ?? 1 }) : t(label)} aria-label={label === 'heading' ? t(label, { level: level ?? 1 }) : t(label)}
+            disabled={working} onMouseDown={(event) => event.preventDefault()} onClick={() => run(command)}><Icon size={15} aria-hidden="true" /></button>;
+          })}
         </div>}
         <div className="document-body" data-welcome={welcome}>
           <div className="editor-host" ref={editorHost} data-mode={active.mode} hidden={reading} onContextMenu={openContext} />
@@ -1211,7 +1266,7 @@ function App({ settings }: { settings: SettingsState }) {
       </aside>}
     </main>
     </div>
-    <footer className="statusbar">
+    <footer className="statusbar" hidden={!settings.preferences.editor.showStatusBar}>
       <span className="save-status" role="status" data-error={Boolean(active.autosave.error)}>
         {active.autosave.error ? <CircleAlert size={13} aria-hidden="true" /> : active.file && !active.dirty && <Check size={13} aria-hidden="true" />}{saveStatus}
       </span>
@@ -1220,7 +1275,7 @@ function App({ settings }: { settings: SettingsState }) {
     </footer>
     {frameless && <WindowResizers />}
     {context && <ContextMenu x={context.x} y={context.y} label={t('editorMenu')} items={contextItems} onClose={() => setContext(null)} />}
-    <SettingsDialog dialog={settingsDialog} state={settings} />
+    <Suspense fallback={null}>{settingsOpen && <SettingsDialog dialog={settingsDialog} state={settings} onClose={() => setSettingsOpen(false)} />}</Suspense>
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;
       resolvePrompt.current?.(value === 'save' || value === 'saveAs' || value === 'discard' ? value : 'cancel');

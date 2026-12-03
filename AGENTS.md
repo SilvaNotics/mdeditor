@@ -3,6 +3,15 @@
 Lessons from working on this repository. Every item is a mistake that was actually made here — treat
 them as rules, not suggestions.
 
+## Documentation layout
+
+- `README.md` is the project overview and quick start. Detailed usage belongs in
+  `docs/user-guide.md`, build and release instructions in `docs/development.md`, and the native
+  theme contract in `docs/themes.md`. Keep relative links correct when moving text.
+- Keep theme examples and schema in `themes/`, Markdown samples in `examples/`, and legal notices
+  at the root and under `third_party/`. Remove completed implementation plans and stale local
+  verification notes instead of publishing them as user documentation.
+
 ## Delivery rules
 
 1. **Never report work you did not do.** Before writing a summary, run and read the output of
@@ -98,7 +107,7 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
     `display:block`, `.cm-scroller` to `overflow:visible`, the editor collapses to ~119px and
     Source mode becomes unusable;
   - everything JavaScript writes with `style.setProperty()` is discarded → custom and imported
-    Obsidian themes, `--files-width`, and every other token silently stop working.
+    native themes, `--files-width`, and every other token silently stop working.
 - Static first-frame rules live in `apps/desktop/public/boot.css` and are linked with
   `<link rel="stylesheet" href="/boot.css" />`. Do not mention the literal `<style` string in
   comments either, or `grep -c '<style' dist/index.html` gives a false positive.
@@ -129,6 +138,8 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - CodeMirror injects its base theme into the document *after* `style.css`, so a single-class rule
   such as `.cm-foldPlaceholder {}` loses to its defaults (the fold placeholder rendered as a white
   pill). Overrides need the extra class: `.cm-editor .cm-foldPlaceholder {}`.
+- Source and code use `--code-font` / `--code-size`; body typography belongs to Live prose and Reading. Do not add a later `.cm-scroller` rule that reapplies `--document-size` to Source. Line numbers have their own font and size but keep Source's line height so their rows align. Live code blocks must retain code typography when their widget becomes editable source.
+- Inline format checks and commands must use the same parsed Markdown span. Counting asterisks missed a fully selected `**text**`, mistook code literals for bold, and nesting another pair at a caret inside bold corrupted the toggle. Read the span's actual delimiter nodes, remove those nodes, and map the existing selection through the changes; nested bold and italic remain independent. The toolbar and context menu must report the same state.
 - Widgets that render Markdown must move the caret on `click`, never on `mousedown`. Moving it on the
   press replaced the widget while a scrollbar was being grabbed inside it, so wide code blocks and
   tables could not be scrolled horizontally, and a link inside the widget never received its click.
@@ -177,9 +188,11 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - Diagrams come from Pele, not mermaid.js. The theme is injected as `--pele-*` declarations inside
   the root `<svg>`'s `style` attribute, and the categorical palette maps `--pele-series-N` to the
   theme's `--series-1..8`.
-- Imported Obsidian themes only supply part of the variables. Layer `obsidianDefaults` underneath
-  first; values such as `--interactive-accent: hsl(var(--accent-h) …)` are only readable after the
-  browser substitutes them.
+- Themes use the native JSON v1 contract in `docs/themes.md` and `themes/schema.json`; Obsidian CSS folders are no longer read. Every built-in defines all 31 color roles. A custom palette inherits one built-in of the same appearance; selected colors must be cleared on a theme switch so overrides do not leak into the next palette. Typography comes from editor preferences, independently of the palette.
+- Keep the settings UI and preview processor behind dynamic imports: the empty editor must not load the settings chunk, DOMPurify, or the CSS parser. Verify with actual `performance.getEntriesByType('resource')`, not just emitted chunk names.
+- On Windows, PDF uses WebView2 (`print.rs`), so keep `rdocx`'s native PDF route behind `cfg(not(target_os = "windows"))`. Accidentally compiling it added roughly 19 MB after size optimization, including 32 fallback fonts. Word and EPUB do not need that renderer. Non-Windows builds still need it for PDF.
+- Do not write `session.json` until initial settings and session restoration have finished. A 500 ms save timer can otherwise replace the previous workspace with the empty welcome state while theme files are still loading. Resize listeners gated on readiness must include readiness in their effect dependencies.
+- Windows-written JSON can start with a UTF-8 BOM (`EF BB BF`). Strip one leading BOM before parsing settings or native themes; `serde_json::from_str` otherwise rejects a valid file at line 1 column 1 and settings changes cannot save because they read the old file first. Preserve the existing values rather than replacing the file with defaults.
 - Document styles (a `<style>` block or a `style` attribute) go through
   `apps/desktop/src/document-css.ts`: selectors are scoped under `.rendered`, `body`/`html`/`:root`
   are stripped, only typographic and box properties survive, and `url(`, `image-set(`, `expression(`,
@@ -212,6 +225,8 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   single click in the sidebar silently replaces the note the user asked to open.
 
 ### The file tree and workspace operations
+
+- The root file list belongs to `main.tsx`'s `folder.entries`. After writing a document through import, re-read `list_workspace` into that state before bumping `refresh`: bumping alone remounts the tree with stale root entries, although expanded subfolders re-list themselves.
 
 - File creation, deletion, renaming and copying live in the C core (`src/files.c`), next to the
   document I/O: `mdeditor_create_directory`, `mdeditor_remove`, `mdeditor_rename`,
@@ -271,6 +286,11 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 
 ### Session restore
 
+- The editor can receive input while startup settings and documents are still loading. Merge restored
+  tabs with the latest tabs, preserve the user's active edited/opened tab, and deduplicate by file id;
+  never unconditionally replace the current tabs after an awaited startup operation.
+- A manual save before closing must flush edits made during its pending write, even with autosave
+  disabled. The Reading task boxes can still edit the document while the editor host is inert.
 - The last state lives in `session.json` next to `settings.json` (`~/.mdeditor/` or the portable
   `.mdeditor/`), never inside the settings file. The C core enforces a 64 KiB bound, UTF-8 and an
   atomic replace (`mdeditor_session_read` / `mdeditor_session_write` in `src/files.c`); Rust only
@@ -338,3 +358,5 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   same `wsl` command is rejected by the destructive-command guard; split it.
 - The user sometimes uses a different Windows account (`20448`) and a different desktop folder;
   `licenses/` must travel with the exe. Do not add the portable marker for them.
+
+- Windows native builds may hit MAX_PATH inside CMake/MSBuild when the temporary source root is long. Use a short directory junction under `%TEMP%` pointing only at the agent's own build tree, and remove the junction after building. Do not create an unexplained `subst` drive: it appears in the user's Explorer as a new disk.

@@ -1,8 +1,77 @@
 import { EditorSelection } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { expect, it } from 'vitest';
-import { editItems, formatState, insertTable } from './editing-actions';
+import { editItems, formatState, inlineCommands, insertTable } from './editing-actions';
 import { editorState } from './editor';
+
+it.each(['bold', 'italic', 'strikethrough'] as const)('cancels empty %s marks when invoked twice before typing', (kind) => {
+  let state = editorState('');
+  const target = { get state() { return state; }, dispatch(transaction: { state: typeof state }) { state = transaction.state; } };
+  inlineCommands[kind](target);
+  expect(state.doc.length).toBeGreaterThan(0);
+  inlineCommands[kind](target);
+  expect(state.doc.toString()).toBe('');
+  expect(state.selection.main.head).toBe(0);
+});
+
+it.each([
+  ['**LaTeX**', 0, 9],
+  ['**LaTeX**', 2, 7],
+  ['**LaTeX**', 3, 6],
+  ['**LaTeX**', 4, 4],
+  ['__LaTeX__', 0, 9],
+  ['**La\nTeX**', 4, 7],
+])('recognizes bold in %s at %i..%i and removes its existing marks', (text, from, to) => {
+  let state = editorState(text).update({ selection: EditorSelection.range(from, to) }).state;
+  expect(formatState(state).bold).toBe(true);
+  inlineCommands.bold({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe(text.includes('\n') ? 'La\nTeX' : 'LaTeX');
+  expect(formatState(state).bold).toBe(false);
+});
+
+it('removes enclosing bold at the caret without inserting another pair', () => {
+  let state = editorState('before **LaTeX** after').update({ selection: EditorSelection.cursor(11) }).state;
+  inlineCommands.bold({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe('before LaTeX after');
+  expect(state.selection.main.head).toBe(9);
+});
+
+it('recognizes nested bold and italic independently and removes only the requested format', () => {
+  let state = editorState('***LaTeX***').update({ selection: EditorSelection.range(3, 8) }).state;
+  expect(formatState(state)).toMatchObject({ bold: true, italic: true });
+  inlineCommands.bold({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe('*LaTeX*');
+  expect(formatState(state)).toMatchObject({ bold: false, italic: true });
+});
+
+it('recognizes both formats when the full nested span including every mark is selected', () => {
+  let state = editorState('***LaTeX***').update({ selection: EditorSelection.range(0, 11) }).state;
+  expect(formatState(state)).toMatchObject({ bold: true, italic: true });
+  inlineCommands.bold({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe('*LaTeX*');
+  expect(state.sliceDoc(state.selection.main.from, state.selection.main.to)).toBe('*LaTeX*');
+});
+
+it.each([
+  ['`**plain**`', 4, 7],
+  ['\\*\\*plain**', 6, 8],
+  ['**bold** plain', 2, 13],
+  ['**bold**', 8, 8],
+  ['**bold**', 0, 0],
+])('does not report bold for literal or mixed text in %s at %i..%i', (text, from, to) => {
+  expect(formatState(editorState(text).update({ selection: EditorSelection.range(from, to) }).state).bold).toBe(false);
+});
+
+it.each([
+  ['italic', '_LaTeX_', 1, 6],
+  ['strikethrough', '~~LaTeX~~', 0, 9],
+  ['code', '``La`TeX``', 2, 8],
+] as const)('toggles an existing %s span using its actual Markdown delimiter', (kind, text, from, to) => {
+  let state = editorState(text).update({ selection: EditorSelection.range(from, to) }).state;
+  expect(formatState(state)[kind]).toBe(true);
+  inlineCommands[kind]({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe(kind === 'code' ? 'La`TeX' : 'LaTeX');
+});
 
 it('toggles inline formatting and converts a task marker to a bullet', () => {
   let state = editorState('example').update({ selection: EditorSelection.range(0, 7) }).state;

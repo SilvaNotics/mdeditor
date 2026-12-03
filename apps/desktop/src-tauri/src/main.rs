@@ -329,18 +329,20 @@ async fn save_settings(
     mineru_key: Option<String>,
     mineru_enabled: Option<bool>,
     mineru_language: Option<String>,
+    editor: Option<config::EditorPreferences>,
 ) -> Result<(), String> {
     background(move || {
         let config = app_config(&app)?;
         // A page that only changes the theme must not wipe the import settings; fields it leaves
         // out keep the value already on disk.
         let (current_key, current_enabled, current_language) = config.mineru()?;
-        config.select(
+        config.select_with_editor(
             &theme,
             &language,
             mineru_key.as_deref().unwrap_or(&current_key),
             mineru_enabled.unwrap_or(current_enabled),
             mineru_language.as_deref().unwrap_or(&current_language),
+            editor,
         )
     })
     .await

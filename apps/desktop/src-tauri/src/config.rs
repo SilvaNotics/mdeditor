@@ -32,6 +32,88 @@ pub fn portable_config(executable: &Path) -> Option<PathBuf> {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct EditorPreferences {
+    pub font_family: String,
+    pub font_size: u16,
+    pub code_font_family: String,
+    pub code_font_size: u16,
+    pub line_number_font_family: String,
+    pub line_number_font_size: u16,
+    pub line_height: f64,
+    pub line_width: u16,
+    pub readable_width: bool,
+    pub line_numbers: bool,
+    pub active_line: bool,
+    pub line_wrapping: bool,
+    pub tab_size: u8,
+    pub insert_spaces: bool,
+    pub spellcheck: bool,
+    pub auto_close_brackets: bool,
+    pub default_mode: String,
+    pub autosave: bool,
+    pub autosave_delay: u16,
+    pub restore_session: bool,
+    pub show_status_bar: bool,
+    pub show_toolbar: bool,
+}
+
+impl Default for EditorPreferences {
+    fn default() -> Self {
+        Self {
+            font_family: "system".into(),
+            font_size: 16,
+            code_font_family: "mono".into(),
+            code_font_size: 14,
+            line_number_font_family: "code".into(),
+            line_number_font_size: 12,
+            line_height: 1.75,
+            line_width: 720,
+            readable_width: true,
+            line_numbers: true,
+            active_line: true,
+            line_wrapping: true,
+            tab_size: 2,
+            insert_spaces: true,
+            spellcheck: false,
+            auto_close_brackets: true,
+            default_mode: "live".into(),
+            autosave: true,
+            autosave_delay: 750,
+            restore_session: true,
+            show_status_bar: true,
+            show_toolbar: true,
+        }
+    }
+}
+
+impl EditorPreferences {
+    fn validate(&self) -> Result<(), String> {
+        let code_font = |name: &str| {
+            matches!(
+                name,
+                "mono" | "consolas" | "cascadia" | "jetbrains" | "fira" | "source-code"
+            )
+        };
+        if !matches!(self.font_family.as_str(), "system" | "serif" | "mono")
+            || !(12..=32).contains(&self.font_size)
+            || !code_font(&self.code_font_family)
+            || !(10..=32).contains(&self.code_font_size)
+            || !(self.line_number_font_family == "code" || code_font(&self.line_number_font_family))
+            || !(10..=32).contains(&self.line_number_font_size)
+            || !(1.2..=2.4).contains(&self.line_height)
+            || !(480..=1200).contains(&self.line_width)
+            || !matches!(self.tab_size, 2 | 4 | 8)
+            || !matches!(self.default_mode.as_str(), "live" | "source" | "reading")
+            || !(250..=5000).contains(&self.autosave_delay)
+        {
+            return Err("Invalid editor preferences".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 struct Settings {
     theme: String,
     #[serde(default = "default_language")]
@@ -46,6 +128,8 @@ struct Settings {
     /// decide; the settings page exposes the usual choices.
     #[serde(default = "default_mineru_language", rename = "mineruLanguage")]
     mineru_language: String,
+    #[serde(default)]
+    editor: EditorPreferences,
 }
 
 fn default_language() -> String {
@@ -79,20 +163,9 @@ impl Default for Settings {
             mineru_key: String::new(),
             mineru_enabled: false,
             mineru_language: default_mineru_language(),
+            editor: EditorPreferences::default(),
         }
     }
-}
-
-#[derive(Deserialize, Serialize)]
-struct ObsidianManifest {
-    name: String,
-}
-
-#[derive(Serialize)]
-struct ObsidianTheme {
-    id: String,
-    name: String,
-    css: String,
 }
 
 #[derive(Serialize)]
@@ -111,7 +184,7 @@ pub struct ThemeSettings {
     mineru_enabled: bool,
     #[serde(rename = "mineruLanguage")]
     mineru_language: String,
-    obsidian: Vec<ObsidianTheme>,
+    editor: EditorPreferences,
     directory: String,
     files: Vec<ThemeFile>,
     errors: Vec<String>,
@@ -165,6 +238,25 @@ impl Config {
         mineru_enabled: bool,
         mineru_language: &str,
     ) -> Result<(), String> {
+        self.select_with_editor(
+            theme,
+            language,
+            mineru_key,
+            mineru_enabled,
+            mineru_language,
+            None,
+        )
+    }
+
+    pub fn select_with_editor(
+        &self,
+        theme: &str,
+        language: &str,
+        mineru_key: &str,
+        mineru_enabled: bool,
+        mineru_language: &str,
+        editor: Option<EditorPreferences>,
+    ) -> Result<(), String> {
         if !matches!(language, "en" | "zh" | "ja" | "fr" | "de" | "ru")
             || !MINERU_LANGUAGES.contains(&mineru_language)
             || theme.is_empty()
@@ -179,12 +271,25 @@ impl Config {
         if mineru_enabled && mineru_key.is_empty() {
             return Err("Enter a MinerU API key before enabling import".into());
         }
+        let editor = match editor {
+            Some(editor) => editor,
+            None => {
+                let path = self.0.join("settings.json");
+                if path.try_exists().map_err(|e| e.to_string())? {
+                    self.read_settings(&path)?.editor
+                } else {
+                    EditorPreferences::default()
+                }
+            }
+        };
+        editor.validate()?;
         let settings = serde_json::to_string_pretty(&Settings {
             theme: theme.to_owned(),
             language: language.to_owned(),
             mineru_key: mineru_key.to_owned(),
             mineru_enabled,
             mineru_language: mineru_language.to_owned(),
+            editor,
         })
         .map_err(|e| e.to_string())?;
         let path = self.0.join("settings.json");
@@ -200,11 +305,19 @@ impl Config {
         Ok(())
     }
 
+    fn read_settings(&self, path: &Path) -> Result<Settings, String> {
+        let text = core::read(path)?;
+        let settings: Settings =
+            serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
+                .map_err(|e| e.to_string())?;
+        settings.editor.validate()?;
+        Ok(settings)
+    }
+
     /// The import token, whether import is enabled, and the OCR language hint.
     pub fn mineru(&self) -> Result<(String, bool, String), String> {
         let (settings, _) = self.initialize()?;
-        let text = core::read(&settings)?;
-        let settings: Settings = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let settings = self.read_settings(&settings)?;
         Ok((
             settings.mineru_key,
             settings.mineru_enabled,
@@ -214,30 +327,25 @@ impl Config {
 
     pub fn themes(&self) -> Result<ThemeSettings, String> {
         let (settings, themes) = self.initialize()?;
-        let settings = core::read(&settings)
-            .and_then(|text| serde_json::from_str::<Settings>(&text).map_err(|e| e.to_string()));
+        let settings = self.read_settings(&settings);
         let mut errors = Vec::new();
-        let preferences = settings.unwrap_or_else(|error| {
+        let mut preferences = settings.unwrap_or_else(|error| {
             errors.push(format!("settings.json: {error}"));
             Settings::default()
         });
+        if preferences.theme.starts_with("obsidian:") {
+            preferences.theme = "system".into();
+            errors.push(
+                "Obsidian CSS themes are no longer supported; the system theme is now selected."
+                    .into(),
+            );
+        }
         let mut files = Vec::new();
-        let mut obsidian = Vec::new();
         for entry in fs::read_dir(&themes).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let filename = entry.file_name();
             let file = Path::new(&filename);
             let kind = entry.file_type().map_err(|e| e.to_string())?;
-            if kind.is_dir() {
-                if let Some(name) = filename.to_str() {
-                    match read_obsidian(name, &entry.path()) {
-                        Ok(Some(theme)) => obsidian.push(theme),
-                        Ok(None) => {}
-                        Err(error) => errors.push(format!("{name}: {error}")),
-                    }
-                }
-                continue;
-            }
             let Some(name) = file.file_stem().and_then(|stem| stem.to_str()) else {
                 continue;
             };
@@ -249,7 +357,8 @@ impl Config {
                     return Err("Theme file exceeds 32 KiB".into());
                 }
                 let text = fs::read_to_string(entry.path()).map_err(|e| e.to_string())?;
-                serde_json::from_str(&text).map_err(|e| e.to_string())
+                serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text))
+                    .map_err(|e| e.to_string())
             })();
             match data {
                 Ok(data) => files.push(ThemeFile {
@@ -260,7 +369,6 @@ impl Config {
             }
         }
         files.sort_by(|left, right| left.id.cmp(&right.id));
-        obsidian.sort_by(|left, right| left.id.cmp(&right.id));
         errors.sort();
         Ok(ThemeSettings {
             theme: preferences.theme,
@@ -268,38 +376,12 @@ impl Config {
             mineru_key: preferences.mineru_key,
             mineru_enabled: preferences.mineru_enabled,
             mineru_language: preferences.mineru_language,
-            obsidian,
+            editor: preferences.editor,
             directory: themes.to_string_lossy().into_owned(),
             files,
             errors,
         })
     }
-}
-
-fn read_obsidian(folder: &str, directory: &Path) -> Result<Option<ObsidianTheme>, String> {
-    let manifest = directory.join("manifest.json");
-    let css = directory.join("theme.css");
-    if !manifest.is_file() && !css.is_file() {
-        return Ok(None);
-    }
-    fn read(path: &Path, limit: u64) -> Result<String, String> {
-        let metadata =
-            fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        if !metadata.is_file() || metadata.len() > limit {
-            return Err(format!("Invalid theme file: {}", path.display()));
-        }
-        fs::read_to_string(path).map_err(|e| e.to_string())
-    }
-    let info: ObsidianManifest =
-        serde_json::from_str(&read(&manifest, 32_768)?).map_err(|e| e.to_string())?;
-    if info.name.trim().is_empty() {
-        return Err("Missing theme name".into());
-    }
-    Ok(Some(ObsidianTheme {
-        id: format!("obsidian:{folder}"),
-        name: info.name,
-        css: read(&css, 2_097_152)?,
-    }))
 }
 
 pub fn locate(
@@ -315,6 +397,30 @@ pub fn locate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_typography_survives_settings_save_independently_of_body_typography() {
+        let base = std::env::temp_dir().join(format!("mdeditor-code-font-{}", std::process::id()));
+        let config = Config::global(&base);
+        config.themes().unwrap();
+        let editor = serde_json::from_value(serde_json::json!({
+            "fontFamily": "serif", "fontSize": 24,
+            "codeFontFamily": "consolas", "codeFontSize": 18,
+            "lineNumberFontFamily": "cascadia", "lineNumberFontSize": 12
+        }))
+        .unwrap();
+        config
+            .select_with_editor("system", "zh", "", false, "auto", Some(editor))
+            .unwrap();
+        let saved = serde_json::to_value(config.themes().unwrap()).unwrap();
+        assert_eq!(saved["editor"]["fontFamily"], "serif");
+        assert_eq!(saved["editor"]["fontSize"], 24);
+        assert_eq!(saved["editor"]["codeFontFamily"], "consolas");
+        assert_eq!(saved["editor"]["codeFontSize"], 18);
+        assert_eq!(saved["editor"]["lineNumberFontFamily"], "cascadia");
+        assert_eq!(saved["editor"]["lineNumberFontSize"], 12);
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn initializes_global_and_portable_settings_without_overwriting_preferences() {
@@ -350,12 +456,47 @@ mod tests {
         )
         .unwrap();
         let themes = portable.themes().unwrap();
-        assert_eq!(themes.obsidian[0].id, "obsidian:First Theme");
+        assert!(serde_json::to_value(&themes)
+            .unwrap()
+            .get("obsidian")
+            .is_none());
         assert_eq!(themes.language, "en");
         assert_eq!(global.themes().unwrap().language, "de");
         assert_eq!(themes.files[0].id, "user:theme");
         assert_eq!(themes.errors.len(), 1);
         assert_eq!(global.themes().unwrap().theme, "midnight");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn reads_utf8_bom_settings_and_native_theme_files() {
+        let base = std::env::temp_dir().join(format!("mdeditor-bom-{}", std::process::id()));
+        let config = Config::global(&base);
+        let themes = base.join(".mdeditor/themes");
+        fs::create_dir_all(&themes).unwrap();
+        fs::write(
+            base.join(".mdeditor/settings.json"),
+            "\u{feff}{\"theme\":\"paper\",\"language\":\"zh\",\"mineruKey\":\"preserved\",\"editor\":{\"fontSize\":22}}",
+        ).unwrap();
+        fs::write(
+            themes.join("bom.json"),
+            "\u{feff}{\"name\":\"BOM theme\",\"appearance\":\"dark\",\"colors\":{\"accent\":\"#aabbcc\"}}",
+        ).unwrap();
+        let loaded = config.themes().unwrap();
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert_eq!(loaded.theme, "paper");
+        assert_eq!(loaded.language, "zh");
+        assert_eq!(loaded.editor.font_size, 22);
+        assert_eq!(loaded.files.len(), 1);
+        let (key, enabled, language) = config.mineru().unwrap();
+        assert_eq!(key, "preserved");
+        config
+            .select("nord", "zh", &key, enabled, &language)
+            .unwrap();
+        let saved = config.themes().unwrap();
+        assert_eq!(saved.theme, "nord");
+        assert_eq!(saved.editor.font_size, 22);
+        assert_eq!(saved.mineru_key, "preserved");
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -375,6 +516,19 @@ mod tests {
         assert_eq!(themes.mineru_key, "");
         assert!(!themes.mineru_enabled);
         assert_eq!(themes.mineru_language, "auto");
+        assert_eq!(
+            serde_json::to_value(&themes).unwrap()["editor"],
+            serde_json::json!({
+                "fontFamily": "system", "fontSize": 16, "lineHeight": 1.75,
+                "codeFontFamily": "mono", "codeFontSize": 14,
+                "lineNumberFontFamily": "code", "lineNumberFontSize": 12,
+                "lineWidth": 720, "readableWidth": true, "lineNumbers": true,
+                "activeLine": true, "lineWrapping": true, "tabSize": 2,
+                "insertSpaces": true, "spellcheck": false, "autoCloseBrackets": true,
+                "defaultMode": "live", "autosave": true, "autosaveDelay": 750,
+                "restoreSession": true, "showStatusBar": true, "showToolbar": true
+            })
+        );
 
         assert!(config.select("system", "zh", "", true, "ch").is_err());
         assert!(config
@@ -391,6 +545,142 @@ mod tests {
         assert!(text.contains("\"mineruKey\": \"secret-token\""));
         assert!(text.contains("\"mineruEnabled\": true"));
         assert!(text.contains("\"mineruLanguage\": \"en\""));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn legacy_theme_changes_preserve_editor_preferences() {
+        let base = std::env::temp_dir().join(format!("mdeditor-editor-{}", std::process::id()));
+        let config = Config::global(&base);
+        fs::create_dir_all(base.join(".mdeditor")).unwrap();
+        fs::write(
+            base.join(".mdeditor/settings.json"),
+            r#"{"theme":"system","editor":{"fontFamily":"serif","fontSize":22,"lineHeight":2.0,"lineWidth":900,"lineNumbers":false,"defaultMode":"source","autosave":false,"showToolbar":false}}"#,
+        )
+        .unwrap();
+        config.select("midnight", "fr", "", false, "auto").unwrap();
+        let settings = serde_json::to_value(config.themes().unwrap()).unwrap();
+        assert_eq!(settings["theme"], "midnight");
+        assert_eq!(settings["editor"]["fontFamily"], "serif");
+        assert_eq!(settings["editor"]["fontSize"], 22);
+        assert_eq!(settings["editor"]["lineNumbers"], false);
+        assert_eq!(settings["editor"]["defaultMode"], "source");
+        assert_eq!(settings["editor"]["autosave"], false);
+        assert_eq!(settings["editor"]["showToolbar"], false);
+        assert_eq!(settings["editor"]["tabSize"], 2);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn invalid_editor_values_report_settings_errors() {
+        let base =
+            std::env::temp_dir().join(format!("mdeditor-invalid-editor-{}", std::process::id()));
+        let config = Config::global(&base);
+        fs::create_dir_all(base.join(".mdeditor")).unwrap();
+        for editor in [
+            serde_json::json!({"fontSize": 11}),
+            serde_json::json!({"fontSize": 33}),
+            serde_json::json!({"fontFamily": "unavailable"}),
+            serde_json::json!({"codeFontFamily": "unavailable"}),
+            serde_json::json!({"codeFontSize": 9}),
+            serde_json::json!({"codeFontSize": 33}),
+            serde_json::json!({"lineNumberFontFamily": "unavailable"}),
+            serde_json::json!({"lineNumberFontSize": 9}),
+            serde_json::json!({"lineNumberFontSize": 33}),
+            serde_json::json!({"lineHeight": 1.1}),
+            serde_json::json!({"lineHeight": 2.5}),
+            serde_json::json!({"lineWidth": 479}),
+            serde_json::json!({"lineWidth": 1201}),
+            serde_json::json!({"tabSize": 3}),
+            serde_json::json!({"defaultMode": "edit"}),
+            serde_json::json!({"autosaveDelay": 249}),
+            serde_json::json!({"autosaveDelay": 5001}),
+        ] {
+            fs::write(
+                base.join(".mdeditor/settings.json"),
+                serde_json::to_string(&serde_json::json!({"theme": "system", "editor": editor}))
+                    .unwrap(),
+            )
+            .unwrap();
+            let settings = config.themes().unwrap();
+            assert_eq!(settings.errors.len(), 1, "accepted {editor}");
+            assert!(settings.errors[0].starts_with("settings.json:"));
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn saves_editor_preferences_and_rejects_invalid_changes_without_overwriting() {
+        let base =
+            std::env::temp_dir().join(format!("mdeditor-save-editor-{}", std::process::id()));
+        let config = Config::global(&base);
+        config.themes().unwrap();
+        config
+            .select_with_editor(
+                "midnight",
+                "ja",
+                "token",
+                true,
+                "japan",
+                Some(EditorPreferences {
+                    font_family: "mono".into(),
+                    font_size: 32,
+                    line_height: 2.4,
+                    line_width: 1200,
+                    tab_size: 8,
+                    autosave_delay: 5000,
+                    default_mode: "reading".into(),
+                    spellcheck: true,
+                    ..EditorPreferences::default()
+                }),
+            )
+            .unwrap();
+        let settings = serde_json::to_value(config.themes().unwrap()).unwrap();
+        assert_eq!(settings["editor"]["fontFamily"], "mono");
+        assert_eq!(settings["editor"]["fontSize"], 32);
+        assert_eq!(settings["editor"]["lineHeight"], 2.4);
+        assert_eq!(settings["editor"]["lineWidth"], 1200);
+        assert_eq!(settings["editor"]["tabSize"], 8);
+        assert_eq!(settings["editor"]["autosaveDelay"], 5000);
+        assert_eq!(settings["editor"]["defaultMode"], "reading");
+        assert_eq!(settings["editor"]["spellcheck"], true);
+        assert_eq!(
+            config.mineru().unwrap(),
+            ("token".into(), true, "japan".into())
+        );
+        let path = base.join(".mdeditor/settings.json");
+        let saved = fs::read(&path).unwrap();
+        assert!(config
+            .select_with_editor(
+                "system",
+                "en",
+                "",
+                false,
+                "auto",
+                Some(EditorPreferences {
+                    font_size: 0,
+                    ..EditorPreferences::default()
+                }),
+            )
+            .is_err());
+        assert_eq!(fs::read(&path).unwrap(), saved);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn replaced_obsidian_selection_uses_system_and_reports_migration() {
+        let base = std::env::temp_dir().join(format!("mdeditor-old-theme-{}", std::process::id()));
+        let config = Config::global(&base);
+        fs::create_dir_all(base.join(".mdeditor")).unwrap();
+        fs::write(
+            base.join(".mdeditor/settings.json"),
+            r#"{"theme":"obsidian:Old theme"}"#,
+        )
+        .unwrap();
+        let settings = config.themes().unwrap();
+        assert_eq!(settings.theme, "system");
+        assert_eq!(settings.errors.len(), 1);
+        assert!(settings.errors[0].contains("Obsidian"));
         fs::remove_dir_all(base).unwrap();
     }
 }

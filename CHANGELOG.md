@@ -1,10 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 — 2026-12-03
+
+- Preserve drafts and files edited or opened while startup settings or session documents are loading. Restored tabs merge into the current tabs without replacing new work or duplicating an already open file.
+- Before closing after a manual save, finish writing any edits made during that save, including Reading task changes with autosave disabled.
+- Re-read the workspace root after importing a document, so the note and its image folder appear in the file tree immediately without a manual refresh. Expanded subfolders refresh at the same time.
+- Use the parsed Markdown span for both inline format state and toggling. Selecting a complete bold span (including its markers), part of its content, or placing the caret inside it now recognizes and removes the existing formatting instead of adding another pair of markers. Underscore emphasis, nested bold/italic, multiline spans, strikethrough and code delimiters follow the same rule; literal or escaped markers do not count as formatting.
+- Show the current formatting on the toolbar as pressed buttons, matching the context menu's check marks. Removing a format preserves the selection and any other nested format.
+- Keep untitled draft names in the selected interface language after typing and while switching languages. Omit Markdown extensions from tabs, document headings, window titles and close prompts, using the same display rule as the file tree. Save dialogs retain real extensions and use a localized default name for new documents.
+- Set code font and size independently from body text in Appearance, covering Source, inline code, and fenced blocks in Live preview and Reading. Set Source line number font and size separately, or have its font follow code. Use installed fonts with a monospace fallback, without bundling additional fonts.
+
+- Reduce the Windows executable by keeping its PDF export on WebView2 and excluding the unused native PDF renderer and its embedded fonts. Optimize release code for size. Word and EPUB export remain local; macOS and Linux retain native PDF export.
+- Load the settings interface and Markdown preview processor when needed, keeping CSS parsing and sanitization off the empty editor's startup path.
+- Redesign Settings with six categories, search, theme previews, typography preview, keyboard reference, and a responsive layout. Add text font, size, line height, readable width, source line numbers, active-line highlighting, wrapping, indentation, bracket pairing, spellcheck, default document mode, toolbar/status bar visibility, session restore, and configurable autosave.
+- Apply editor preferences without losing text, selection, or undo history. Preserve import credentials during consecutive settings edits and show save failures. Session persistence now waits for startup restoration to finish.
+- Accept UTF-8 BOMs in settings and native theme files, so Windows-written JSON loads without a first-character parse error.
+- Replace Obsidian CSS import with native JSON v1 themes. Add Catppuccin Latte/Mocha, Nord, Tokyo Night and Gruvbox Light/Dark. All ten palettes define 31 roles shared by interface, Markdown, syntax, and diagrams. Publish a JSON Schema and example theme in `themes/`, with authoring rules in `docs/themes.md`. Existing native JSON themes remain readable; obsolete Obsidian selections return to Follow system with an explanation.
 
 - **A note's stylesheet can no longer reach outside its rendered body.** A `<style>` selector that started at `.rendered` and then used `+` or `~` survived the scoper, so a document could style its siblings — for example `opacity: 0` on the editor content after a Live preview widget — instead of the note itself. Such a selector is now dropped; descendant and child selectors inside the body still work.
 - **A failed EPUB margin update no longer deletes the exported book.** The rewrite wrote `*.epub.tmp` and then removed the destination before renaming on Windows, so a reader holding the file (or a full disk) lost the export. It now replaces the book in a single rename on every platform.
 - **A long non-ASCII import title no longer fails at the last step.** Titles were capped at 120 characters, which for CJK can exceed the 255-byte file-name limit, so the note could not be created after MinerU had finished converting it. The title is now cut on a character boundary, leaving room for `.md`, ` (999)` and `-images`.
+
+- Reorganize documentation into a concise project README, a user guide, a development guide, and the native theme specification. Remove the completed implementation plan and keep examples, theme assets, and third-party notices in their dedicated directories.
 
 ## v0.5.3 — 2026-12-03
 

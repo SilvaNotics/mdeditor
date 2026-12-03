@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "Blue Hour",
+  "author": "MDEditor",
+  "description": "A cool blue variation on Midnight.",
+  "appearance": "dark",
+  "base": "midnight",
+  "colors": {
+    "accent": "#a8c8ff",
+    "onAccent": "#182133",
+    "heading": "#d7e5ff",
+    "link": "#a8c8ff",
+    "quote": "#b0c7dd",
+    "highlight": "#424d32",
+    "syntaxKeyword": "#c6b1f2",
+    "syntaxString": "#a8d9b5",
+    "syntaxValue": "#eac493",
+    "syntaxComment": "#a6b8ce",
+    "syntaxFunction": "#a8c8ff",
+    "series-1": "#a8c8ff"
+  }
+}

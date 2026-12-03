@@ -27,8 +27,8 @@ export function workspaceParts(root: string, file: string) {
 const separatorOf = (root: string) => /^[a-z]:[\\/]|^\\\\/i.test(root) ? '\\' : '/';
 const keyOf = (parts: string[]) => parts.join('\u0000');
 
-/** The tree only lists Markdown, so its label leaves the implied extension off. */
-function displayName(name: string) {
+/** Document labels leave off the extension shared by supported text files. */
+export function displayName(name: string) {
   return name.replace(/\.(md|markdown|mdown|txt)$/i, '');
 }
 
@@ -485,7 +485,7 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
     onBeginCreate: (parent, directory) => setEditing({
       mode: directory ? 'create-folder' : 'create-file',
       parent,
-      initial: directory ? '' : 'Untitled.md',
+      initial: directory ? '' : `${t('untitled')}.md`,
       directory,
     }),
     onCommitEdit: (name) => { void commitEdit(name); },

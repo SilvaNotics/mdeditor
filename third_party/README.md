@@ -12,6 +12,10 @@ and inside the portable archive produced by `scripts/package.py`.
 | [KaTeX](https://katex.org) fonts | 0.18 | SIL Open Font License 1.1 | `licenses/KaTeX-fonts-OFL.txt` |
 | [css-tree](https://github.com/csstree/csstree) | 3.2.1 | MIT | `licenses/CSS-Tree-LICENSE.txt` |
 | [Tauri asset protocol](https://tauri.app) snippets | 2 | MIT or Apache-2.0 | `licenses/Tauri-asset-plugin-MIT.txt`, `licenses/Tauri-asset-plugin-APACHE-2.0.txt` |
+| Catppuccin palette | Latte / Mocha | MIT | `licenses/Catppuccin-LICENSE.txt` |
+| Nord palette | Native palette mapping | MIT | `licenses/Nord-LICENSE.txt` |
+| Tokyo Night palette | Night / Storm | Apache-2.0 | `licenses/Tokyo-Night-LICENSE.txt` |
+| Gruvbox palette | Light / Dark | MIT/X11 | `licenses/Gruvbox-LICENSE.txt` |
 
 MDEditor itself is Apache-2.0; the repository licence is [`LICENSE.md`](../LICENSE.md) at the root.
 

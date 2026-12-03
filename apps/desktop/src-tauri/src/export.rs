@@ -1,6 +1,8 @@
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
-use rdocx::{Document, HtmlImageResource, RenderOptions};
+#[cfg(not(target_os = "windows"))]
+use rdocx::RenderOptions;
+use rdocx::{Document, HtmlImageResource};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -12,6 +14,7 @@ const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    #[cfg(not(target_os = "windows"))]
     Pdf,
     Epub,
     Word,
@@ -20,6 +23,7 @@ pub enum Kind {
 impl Kind {
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw {
+            #[cfg(not(target_os = "windows"))]
             "pdf" => Ok(Self::Pdf),
             "epub" => Ok(Self::Epub),
             "word" => Ok(Self::Word),
@@ -29,6 +33,7 @@ impl Kind {
 
     fn extension(self) -> &'static str {
         match self {
+            #[cfg(not(target_os = "windows"))]
             Self::Pdf => "pdf",
             Self::Epub => "epub",
             Self::Word => "docx",
@@ -37,6 +42,7 @@ impl Kind {
 
     fn filter(self) -> &'static str {
         match self {
+            #[cfg(not(target_os = "windows"))]
             Self::Pdf => "PDF",
             Self::Epub => "EPUB",
             Self::Word => "Word document",
@@ -107,6 +113,9 @@ pub fn export(
         Kind::Word => document
             .save(&path)
             .map_err(|error| format!("The Word document could not be written: {error}"))?,
+        // Windows exports the rendered page through WebView2 in print.rs. Compiling the fallback
+        // there would embed a second PDF renderer and its bundled fonts without any UI caller.
+        #[cfg(not(target_os = "windows"))]
         Kind::Pdf => document
             .save_pdf_with_options(
                 &path,
@@ -473,6 +482,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pdf_uses_the_platform_exporter() {
+        assert_eq!(Kind::parse("epub").unwrap(), Kind::Epub);
+        assert_eq!(Kind::parse("word").unwrap(), Kind::Word);
+        if crate::print::supported() {
+            assert!(Kind::parse("pdf").is_err());
+        } else {
+            assert!(Kind::parse("pdf").is_ok());
+        }
+    }
+
+    #[test]
     fn converts_raw_html_tables_for_rdocx() {
         let markdown = "# Table\n\n<table><tr><th>语言</th><th>Year</th></tr>\
             <tr><td>Rust &amp; C</td><td>2010</td></tr></table>\n\nAfter";
@@ -555,7 +575,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_word_epub_and_pdf_from_markdown() {
+    fn writes_the_platform_document_formats_from_markdown() {
         let dir = std::env::temp_dir().join(format!(
             "mdeditor-export-{}-{}",
             std::process::id(),
@@ -573,18 +593,25 @@ mod tests {
         document.save(&docx).unwrap();
         let epub = dir.join("note.epub");
         document.save_epub(&epub).unwrap();
-        let pdf = dir.join("note.pdf");
-        document
-            .save_pdf_with_options(
-                &pdf,
-                RenderOptions {
-                    use_system_fonts: true,
-                    ..RenderOptions::default()
-                },
-            )
-            .unwrap();
+        let paths = vec![docx, epub];
+        #[cfg(not(target_os = "windows"))]
+        let paths = {
+            let pdf = dir.join("note.pdf");
+            document
+                .save_pdf_with_options(
+                    &pdf,
+                    RenderOptions {
+                        use_system_fonts: true,
+                        ..RenderOptions::default()
+                    },
+                )
+                .unwrap();
+            let mut paths = paths;
+            paths.push(pdf);
+            paths
+        };
 
-        for path in [docx, epub, pdf] {
+        for path in paths {
             let size = std::fs::metadata(&path).unwrap().len();
             assert!(size > 100, "{path:?} is empty");
         }

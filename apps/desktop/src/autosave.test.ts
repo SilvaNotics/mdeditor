@@ -65,4 +65,46 @@ describe('document autosave', () => {
     expect(await autosave.run(async () => { await write('second'); return true; })).toBe(true);
     expect(autosave.error).toBe('');
   });
+
+  it('disables scheduled saving while keeping explicit saves available', async () => {
+    const { write, autosave, edit } = setup();
+    edit('first');
+    autosave.configure(false, 750);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(write).not.toHaveBeenCalled();
+    expect(await autosave.flush()).toBe(true);
+    expect(write).toHaveBeenCalledWith('first');
+    edit('second');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(write).toHaveBeenCalledTimes(1);
+    autosave.configure(true, 250);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(write).toHaveBeenCalledWith('second');
+  });
+
+  it('reschedules a pending edit using the configured delay', async () => {
+    const { write, autosave, edit } = setup();
+    edit('first');
+    await vi.advanceTimersByTimeAsync(200);
+    autosave.configure(true, 1000);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(write).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(write).toHaveBeenCalledWith('first');
+  });
+
+  it('does not start another automatic write after disabling during a pending save', async () => {
+    const { write, autosave, edit } = setup();
+    let finish!: () => void;
+    write.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    edit('first');
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY);
+    autosave.configure(false, 750);
+    edit('second');
+    finish();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(write.mock.calls).toEqual([['first']]);
+    expect(await autosave.flush()).toBe(true);
+    expect(write.mock.calls).toEqual([['first'], ['second']]);
+  });
 });
