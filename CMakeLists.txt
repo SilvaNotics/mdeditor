@@ -40,12 +40,7 @@ install(FILES "${md4c_SOURCE_DIR}/LICENSE.md" RENAME MD4C-LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DATADIR}/mdeditor/licenses)
 
 if(MDEDITOR_BUILD_CLI)
-    add_executable(mdeditor apps/cli/main.c)
-    target_link_libraries(mdeditor PRIVATE mdeditor_core)
-    if(MINGW)
-        target_link_options(mdeditor PRIVATE -municode)
-    endif()
-    install(TARGETS mdeditor RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    add_subdirectory(apps/cli)
 endif()
 
 if(BUILD_TESTING)

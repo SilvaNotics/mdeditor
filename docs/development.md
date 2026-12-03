@@ -7,7 +7,7 @@
 | Layer | Responsibility |
 | --- | --- |
 | `src/`, `include/mdeditor.h` | C17 library: UTF-8 validation, bounded file I/O, atomic saves, and MD4C Markdown rendering |
-| `apps/cli/` | C command-line client using the same library |
+| `apps/cli/src/`, `apps/cli/include/` | Pure C Vim editor, terminal layout, and command-line client; built by `apps/cli/CMakeLists.txt` |
 | `apps/desktop/src-tauri/` | Rust/Tauri: native windows, dialogs, document and workspace state, imports, exports, and the C bridge |
 | `apps/desktop/src/` | React and CodeMirror: editing, Markdown syntax, sanitized previews, settings, and themes |
 | `themes/` | Native theme JSON Schema and example palette |
@@ -17,9 +17,12 @@
 | `third_party/` | Third-party notices and shipped license texts |
 | `.github/workflows/` | Four-platform builds, sanitizer tests, and release publishing |
 
-The desktop and CLI share the C Markdown renderer. CodeMirror maintains a separate syntax tree for
-editing. The desktop sanitizes the renderer's HTML and adds code highlighting, math, and diagrams;
-these processors load on demand. Settings UI also loads when first opened.
+The desktop and CLI HTML export share the C MD4C renderer and file I/O library. Rust's build script
+links that static library, and `src-tauri/src/core.rs` calls its C ABI through FFI. The CLI links it
+directly from C. CodeMirror maintains the desktop editing tree; the terminal editor uses the
+Tree-sitter Markdown block and inline C grammars for layout and source positions. The desktop
+sanitizes HTML and adds code highlighting, math, and diagrams; these processors and Settings load
+on demand.
 
 Keep generated output under `build/`, `apps/desktop/dist/`, and `apps/desktop/src-tauri/target/`.
 Keep user documentation in `docs/`; put theme assets in `themes/` and runnable examples in
@@ -29,12 +32,16 @@ Repository-specific implementation and verification rules are in [AGENTS.md](../
 ## Prerequisites
 
 - A C17 compiler and CMake 3.24 or later.
+- For the interactive CLI: a POSIX terminal, UTF-8 locale, and wide-character ncurses development
+  files (`sudo apt install libncurses-dev` on Debian/Ubuntu; system ncurses on macOS).
+- Python 3 is optional for the real-terminal CLI integration tests.
 - Node.js 22.12–22.x or 24 or later, and npm.
 - Stable Rust and Cargo.
 - The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system.
   Linux needs GTK 3 and WebKitGTK 4.1 development libraries. Windows needs the MSVC C++ build tools
   and WebView2; run native builds from a Visual Studio Developer Command Prompt.
 
+Node, Rust and Tauri are needed for the desktop; the CLI builds with the C toolchain alone.
 CMake downloads a pinned MD4C source archive on first configure. For an offline C build, pass
 `-DFETCHCONTENT_SOURCE_DIR_MD4C=/absolute/path/to/md4c`. For the Tauri bridge, set
 `MDEDITOR_MD4C_SOURCE_DIR` to the same source directory.
@@ -79,18 +86,48 @@ integration behavior require the corresponding operating system.
 
 ## Build and use the CLI
 
-After building the C targets above:
+The CLI is distributed as source for manual compilation; desktop release archives do not include it.
+Build the CLI on its own, or use the repository build in **Run checks**:
 
 ```sh
-cmake --install build/release --config Release --prefix build/install
+cmake -S apps/cli -B build/cli -DCMAKE_BUILD_TYPE=Release
+cmake --build build/cli --parallel
+ctest --test-dir build/cli --output-on-failure
+build/cli/mdeditor notes.md
+cmake --install build/cli --prefix build/install
+build/install/bin/mdeditor view notes.md
 build/install/bin/mdeditor cat notes.md
 build/install/bin/mdeditor render notes.md > notes.html
+build/install/bin/mdeditor render --format terminal --width 80 notes.md
 ```
 
-On Windows, the executable has the `.exe` extension. The `default` and `release` CMake presets use
-Ninja. The core accepts regular UTF-8 files up to 16 MiB and limits rendered HTML to 64 MiB. `cat`
-writes the original bytes; `render` writes a standalone HTML document. CLI HTML escapes raw HTML
-and blocks embedded resources. Math and diagram definitions remain source text in CLI output.
+`MDEDITOR_CLI_TUI` defaults to `ON` on POSIX and `OFF` on Windows. On Windows the executable has the
+`.exe` extension and provides `cat` and HTML `render`; use WSL for interactive editing. Pass
+`-DMDEDITOR_CLI_TUI=OFF` for a command-only build, or `-DMDEDITOR_BUILD_CLI=OFF` to a root build for
+the core alone. The Tauri bridge disables CLI building and discovers none of its dependencies.
+
+The interactive build downloads SHA256-checked sources for utf8proc **v2.10.0**, Tree-sitter
+**v0.25.10**, and tree-sitter-markdown **v0.5.3**. It compiles the generated grammar C directly;
+no grammar generator runs. To use local sources offline, add these configure options alongside
+the MD4C override above:
+
+```sh
+-DFETCHCONTENT_SOURCE_DIR_UTF8PROC=/absolute/path/to/utf8proc
+-DFETCHCONTENT_SOURCE_DIR_TREE_SITTER=/absolute/path/to/tree-sitter
+-DFETCHCONTENT_SOURCE_DIR_TREE_SITTER_MARKDOWN=/absolute/path/to/tree-sitter-markdown
+```
+
+The CMake install puts dependency notices in `share/mdeditor/licenses/`. Wide ncurses is linked
+from the operating system. The `default` and `release` presets use Ninja. CTest covers core I/O,
+legacy output, Vim editing, Markdown layout/source maps, commands, and (with Python) real PTY input,
+resize, job control, and terminal restoration. Editor and layout checks remain active in Release
+builds.
+
+The core accepts regular UTF-8 files up to 16 MiB and limits rendered HTML to 64 MiB. `cat` writes
+the original bytes; default `render` writes a standalone HTML document. CLI HTML escapes raw HTML
+and blocks embedded resources. Terminal output formats text, tables, and lists; images retain
+descriptions and destinations, and math and diagram definitions remain source text. See the
+[user guide](user-guide.md#terminal-editor) for Vim commands and view behavior.
 
 ## Package the desktop app
 

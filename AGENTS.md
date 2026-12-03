@@ -38,6 +38,18 @@ them as rules, not suggestions.
 - Front end, run in `apps/desktop`: `npx tsc --noEmit`, `npx vitest run`, `npm run build`.
 - C changes: `ctest --test-dir build --output-on-failure`. Rust changes: `cargo fmt --all -- --check`
   and `cargo test` in `apps/desktop/src-tauri`.
+- Interactive CLI code belongs in `apps/cli/src/` and `apps/cli/include/`, with its build in
+  `apps/cli/CMakeLists.txt`. It can build independently with `cmake -S apps/cli -B build/cli`.
+  POSIX TUI needs wide ncurses; Tree-sitter and utf8proc remain CLI-private, and a core-only or
+  Tauri build must not discover them. Windows defaults to the noninteractive CLI.
+  The CLI is built manually and is not part of release packages; CLI-only work needs no version tag.
+- CLI editor/layout tests must execute checks in Release builds too; never put calls with side
+  effects in `assert()`, because `NDEBUG` removes the call. Run CTest in Release as well as Debug.
+- Verify CLI interaction through a real PTY, including saved bytes, dirty quit, resize, paste,
+  suspension/resume and terminal settings restoration. Rendering offsets are source UTF-8 byte
+  ranges; terminal columns are display cells. Check Chinese and combining characters on screen.
+- Call ncurses `resizeterm()` only when `is_term_resized()` reports a dimension change. An
+  unconditional call queues another `KEY_RESIZE`, causing an endless redraw loop that starves input.
 - **Windows exe**: the front end must already be built by WSL (`npm run build`); no Node is needed on
   Windows. Copy the tree to a local disk (a UNC working directory makes cargo crawl), then run from a
   `vcvars64.bat` shell: `cargo build --release --features custom-protocol` in
