@@ -21,6 +21,10 @@ as more open, stop at a readable minimum, and then scroll inside the strip.
 - **Reading** displays the rendered document with tables, task lists, equations, and diagrams. Task checkboxes remain interactive. The
   [example document](../examples/preview.md) exercises the renderer offline.
 
+In Reading, first-level list text aligns with paragraphs; nested lists retain their indentation.
+Highlights can contain other formatting, such as `==**bold**==` and `==*italic*==`, in both
+Live preview and Reading.
+
 ## Find and replace
 
 Press **Ctrl/⌘+F** in Live preview or Source to open the panel. Type a query, then use **Enter**

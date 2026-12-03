@@ -172,30 +172,39 @@ function imageSource(source: string): ImageSource | null {
 const HIGHLIGHT = /==(?=\S)([^=\n]*?\S)==/g;
 
 function markHighlights(root: ParentNode) {
-  const walker = document.createTreeWalker(root as Node, NodeFilter.SHOW_TEXT);
-  const texts: Text[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const value = (node as Text).nodeValue;
-    if (value && value.includes('==')) texts.push(node as Text);
+  for (const child of Array.from(root.children)) {
+    if (!child.matches('code, pre, a, kbd, samp, var, script, style, x-equation, mark')) markHighlights(child);
   }
-  for (const text of texts) {
-    if (text.parentElement?.closest('code, pre, a, kbd, samp, var, script, style, x-equation')) continue;
-    const value = text.nodeValue ?? '';
-    HIGHLIGHT.lastIndex = 0;
-    let match = HIGHLIGHT.exec(value);
-    if (!match) continue;
-    const fragment = document.createDocumentFragment();
-    let index = 0;
-    while (match) {
-      if (match.index > index) fragment.append(value.slice(index, match.index));
-      const mark = document.createElement('mark');
-      mark.textContent = match[1] ?? '';
-      fragment.append(mark);
-      index = match.index + match[0].length;
-      match = HIGHLIGHT.exec(value);
+  // Inline elements may sit between the delimiters. Treat them as opaque content so their own
+  // equals signs cannot close the surrounding highlight, and block boundaries cannot be crossed.
+  const texts: { node: Text; from: number; to: number }[] = [];
+  let value = '';
+  for (const child of Array.from(root.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const from = value.length;
+      value += child.textContent;
+      texts.push({ node: child as Text, from, to: value.length });
+    } else {
+      value += child instanceof Element && child.matches('strong, em, del, b, i, u, s, small, sub, sup, mark, kbd, samp, var, abbr, cite, q, span, code, img, a, input, x-equation') ? '\ufffc' : '\n';
     }
-    fragment.append(value.slice(index));
-    text.replaceWith(fragment);
+  }
+  HIGHLIGHT.lastIndex = 0;
+  // Work backwards so extracting a later span leaves earlier text offsets intact.
+  for (const match of Array.from(value.matchAll(HIGHLIGHT)).reverse()) {
+    const end = match.index + match[0].length;
+    const first = texts.find((text) => text.from <= match.index && text.to > match.index)!;
+    const last = texts.find((text) => text.from < end && text.to >= end)!;
+    const range = document.createRange();
+    range.setStart(first.node, match.index - first.from);
+    range.setEnd(last.node, end - last.from);
+    const content = range.extractContents();
+    const opening = content.firstChild as Text;
+    const closing = content.lastChild as Text;
+    opening.deleteData(0, 2);
+    closing.deleteData(closing.length - 2, 2);
+    const mark = document.createElement('mark');
+    mark.append(content);
+    range.insertNode(mark);
   }
 }
 

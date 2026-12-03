@@ -194,6 +194,9 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 .rendered { line-height: 1.6; overflow-wrap: anywhere; margin-inline: auto; max-width: 52rem; }
 .rendered > :first-child { margin-top: 0; }
 .rendered h1, .rendered h2, .rendered h3 { line-height: 1.2; }
+.rendered ul, .rendered ol { padding-inline-start: 1.4em; }
+/* Keep the first list level aligned with prose; markers use the reading pane's side padding. */
+.rendered.reading > ul, .rendered.reading > ol { padding-inline-start: 0; }
 .rendered a { color: var(--accent); }
 .rendered a[data-href] { cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
 .rendered a[data-href]:hover { filter: brightness(1.15); }

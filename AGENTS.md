@@ -195,6 +195,9 @@ test's Tauri mock.
 - `==highlight==` is not md4c syntax. `apps/desktop/src/markdown-structure.ts` parses it as a
   `MarkSpan` with two `HighlightMark` delimiter children for shared format detection and toggling; keep those children when changing the parser. `buildPreview` turns the literal `==…==` into `<mark>` for both
   modes, skipping `code, pre, a, kbd, samp, var, script, style, x-equation`.
+  Delimiters can surround inline elements (`==**bold**==`); match across sibling text nodes and
+  preserve the intervening DOM, rather than matching each text node separately. Keep block and
+  line-break boundaries separate, and do not parse delimiters inside code or links.
 - md4c percent-encodes backslashes in link and image destinations (`E:\a\b.png` becomes
   `E:%5Ca%5Cb.png`). The DOMPurify hook has to accept `%5C`/`%2F` as well as literal `\`/`/`;
   otherwise the drive colon stays unencoded, DOMPurify rejects the whole `src`, and images silently

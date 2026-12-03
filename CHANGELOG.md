@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.5 — 2026-12-04
+
+- Align first-level Reading list text with paragraphs, keeping indentation for nested lists.
+- Render highlights around bold, italic and other inline formatting without losing their structure.
+  Keep code and link contents literal, and prevent highlight pairs from crossing block boundaries.
+
 ## 0.6.4 — 2026-12-03
 
 - Redesign Find and Replace with aligned input rows, standard arrow navigation buttons, compact match

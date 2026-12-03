@@ -400,3 +400,32 @@ test('completes ==highlight== into a mark, but leaves code and links alone', asy
   expect(result.querySelector('a')?.textContent).toBe('==链接==');
   expect(result.querySelectorAll('p')[3]?.textContent).toBe('a == b 不成对 ==');
 });
+
+test('highlights across nested inline formatting without flattening it', async () => {
+  const result = await buildPreview(
+    '<p>==<strong>粗体</strong>==</p><p>==<em>斜体</em>==</p>' +
+    '<p>==前 <strong><em>粗斜体</em></strong> 后==</p>' +
+    '<p><strong>==内部高亮==</strong></p>' +
+    '<p>==<del>删除线</del>== 与 ==第二处==</p>',
+    null, signal(), diagrams,
+  );
+  expect([...result.querySelectorAll('mark')].map((mark) => mark.textContent))
+    .toEqual(['粗体', '斜体', '前 粗斜体 后', '内部高亮', '删除线', '第二处']);
+  expect(result.querySelector('mark strong em')?.textContent).toBe('粗斜体');
+  expect(result.querySelector('strong mark')?.textContent).toBe('内部高亮');
+  expect(result.textContent).not.toContain('==');
+});
+
+test('keeps highlight pairs within a block and preserves opaque inline content', async () => {
+  const result = await buildPreview(
+    '<p>==<strong>未闭合</strong></p><p>另一个段落==</p>' +
+    '<p>==前 <code>==代码==</code> <a href="https://example.com">==链接==</a> 后==</p>' +
+    '<p>==换行<br>以后==</p>',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelectorAll('mark')).toHaveLength(1);
+  expect(result.querySelector('mark code')?.textContent).toBe('==代码==');
+  expect(result.querySelector('mark a')?.textContent).toBe('==链接==');
+  expect(result.querySelector('p')?.textContent).toBe('==未闭合');
+  expect(result.querySelectorAll('p')[1]?.textContent).toBe('另一个段落==');
+});
