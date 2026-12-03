@@ -1,5 +1,21 @@
 # Changelog
 
+## CLI update — 2026-12-03
+
+The CLI is compiled manually from source and is not included in desktop release packages.
+This update does not change the desktop version or create a release tag.
+
+- Add a pure C terminal Markdown editor for Linux, macOS, and WSL, with Vim Normal, Insert and
+  Visual modes, counts, text objects, search/substitution, undo/redo and repeat.
+- Open or create notes from the command line; switch Live, Source and Reading views with F2.
+  Render Unicode text, inline formatting, task lists, quotes and tables, with source-aware cursor
+  positioning, mouse input, wrapping and horizontal scrolling for wide blocks.
+- Save manually with dirty-quit and external-change checks while preserving UTF-8 BOM and CRLF.
+  Handle bracketed paste, resize, cancellation, suspension and terminal restoration.
+- Keep byte-exact `cat` and standalone HTML `render`, and add `render --format terminal` with width
+  and color options. CLI sources and headers now live under `apps/cli/src/` and `apps/cli/include/`,
+  with an independent CMake entry point and pinned C dependencies.
+
 ## 0.6.3 — 2026-12-03
 
 - Recognize `==highlight==` in the formatting toolbar and context menu. Toggling an active highlight removes its existing delimiters and preserves the selection, including partial selections and a caret inside the span.

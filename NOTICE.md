@@ -17,3 +17,9 @@ executable:
 
 Every Rust and npm dependency of the desktop build is listed, with its license text, in the
 generated file third_party/licenses/DEPENDENCIES.txt.
+
+The interactive C CLI also uses utf8proc v2.10.0 (MIT and Unicode data notice), Tree-sitter
+v0.25.10 (MIT, with Unicode/ICU data notices), and tree-sitter-markdown v0.5.3 (MIT).
+The CLI's CMake install includes their upstream notices in share/mdeditor/licenses/;
+these dependencies are not linked into the desktop application. Wide ncurses is provided by
+the operating system. See third_party/README.md for the CLI notice filenames.

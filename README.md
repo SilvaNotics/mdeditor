@@ -1,8 +1,8 @@
 # MDEditor
 
-A Markdown editor for Windows, macOS, and Linux, built with Tauri, React, CodeMirror, and a shared C
-rendering core. Keep notes in ordinary files and folders, edit in place, and export when you need to
-share them.
+A Markdown editor with a desktop interface for Windows, macOS, and Linux, and a pure C terminal
+editor for Linux, macOS, and WSL. Keep notes in ordinary files and folders, edit in place, and export
+when you need to share them.
 
 [Download](https://github.com/SilvaNotics/mdeditor/releases) · [User guide](docs/user-guide.md) ·
 [Custom themes](docs/themes.md) · [Build from source](docs/development.md) · [Changelog](CHANGELOG.md)
@@ -69,6 +69,22 @@ PDF and Word import upload the selected file to MinerU after you enable the serv
 
 For a sample of tables, math, diagrams, and formatting, open [examples/preview.md](examples/preview.md).
 
+## Terminal editor
+
+The CLI is compiled separately from source and is not included in desktop release packages.
+Build the CLI with CMake, then open a note with `mdeditor notes.md`. It starts in Vim Normal mode:
+press `i` to write, `Esc` to return, `:w` to save, and `:q` to quit. **F2** switches Live, Source,
+and Reading views; `:help` lists the supported commands. Live displays formatted Markdown around
+the source block being edited. `mdeditor view notes.md` opens a read-only document.
+
+The terminal editor supports Unicode, tables, lists, inline formatting, search and substitution,
+visual selection, undo/redo, and manual saving with external-change detection. The existing
+`mdeditor cat` and HTML `mdeditor render` commands remain available, including on Windows;
+`mdeditor render --format terminal notes.md` produces terminal text.
+
+See [CLI usage and Vim keys](docs/user-guide.md#terminal-editor) and
+[CLI build instructions](docs/development.md#build-and-use-the-cli).
+
 ## Documentation and source
 
 | Path | Contents |
@@ -78,7 +94,7 @@ For a sample of tables, math, diagrams, and formatting, open [examples/preview.m
 | [Development guide](docs/development.md) | Architecture, dependencies, checks, packaging, and GitHub builds |
 | [themes/](themes/) | JSON Schema and an example custom theme |
 | `src/`, `include/` | C rendering and file I/O library |
-| `apps/cli/` | Command-line client for the C library |
+| `apps/cli/` | Pure C Vim terminal editor, terminal renderer, and local CMake build |
 | `apps/desktop/` | React interface and Tauri native bridge |
 | `tests/` | C and CLI tests; frontend and Rust tests live with their code |
 | `scripts/` | Portable archive and installer collection |

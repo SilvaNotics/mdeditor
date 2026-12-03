@@ -23,6 +23,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install terminal editor dependencies
+        run: sudo apt-get update && sudo apt-get install -y libncurses-dev
       - name: Build and test the C core and CLI with address and undefined behavior checks
         env:
           ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1
@@ -81,7 +83,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libncurses-dev
       - name: Build and test C core and CLI
         run: |
           cmake -S . -B build/ci -DCMAKE_BUILD_TYPE=Release

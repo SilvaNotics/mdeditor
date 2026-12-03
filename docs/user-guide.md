@@ -200,3 +200,98 @@ Themes include Daylight, Midnight, Paper, Evergreen, Catppuccin Latte and Mocha,
 Settings are shared across folders in `~/.mdeditor/settings.json`; editor preferences live under its `editor` object. Custom themes live in `~/.mdeditor/themes/`. A user-created `.mdeditor-portable` marker switches both paths to `.mdeditor/` beside the executable or app bundle.
 
 Expand **Appearance → Custom themes** to find the directory. Put a native JSON theme directly in it, then select **Reload themes**. See [the theme authoring guide](themes.md), [JSON Schema](../themes/schema.json), and [example theme](../themes/blue-hour.json) for the version, inheritance, metadata, accepted color tokens, and validation rules. Older native JSON files without a version field are interpreted as v1. Obsidian CSS theme folders are no longer read; selecting one from an old settings file returns to Follow system and shows an explanation.
+
+## Terminal editor
+
+The pure C CLI runs in a UTF-8 terminal on Linux, macOS, or WSL. See
+[building the CLI](development.md#build-and-use-the-cli). Interactive commands need both standard
+input and standard output attached to a terminal.
+
+```sh
+mdeditor                         # New unnamed document
+mdeditor notes.md                # Edit a file, or create it on first save
+mdeditor edit notes.md            # Same as above
+mdeditor open notes.md            # Open an existing file
+mdeditor view notes.md            # Read-only, starting in Reading view
+mdeditor cat notes.md             # Original bytes, suitable for a pipe
+mdeditor render notes.md > notes.html
+mdeditor render --format terminal --width 80 --color never notes.md
+```
+
+Use `--` before a filename starting with `-`; use `mdeditor edit ./render` for a file whose name
+matches a subcommand. A path containing spaces is quoted in the shell. Inside `:w` and `:e`, the
+rest of the command is the literal path, including spaces, without shell quotes or expansion.
+
+### Views and navigation
+
+**F2** cycles **Live → Source → Reading**. `:view live`, `:view source`, and `:view read` select
+one directly. Live renders the document except the active paragraph, heading, list item, code
+block or table, which expands to editable Markdown source. Visual selections expand the blocks
+they touch. Source shows all delimiters and line numbers. Reading renders the document and blocks
+editing; switch back to edit. A document opened with `view` stays read-only in every view.
+
+Headings, emphasis, code, links, lists, quotes, task markers, rules and tables receive terminal
+formatting. Images retain their descriptions and paths. Equations, diagrams, raw HTML and other
+unsupported constructs remain readable source; the terminal does not load images or run HTML.
+Colors and character widths depend on your terminal and font; emoji sequences can vary between
+terminals. Links do not launch a browser, and task markers are edited as source.
+
+The bottom rows show the Vim mode, view, filename, dirty marker `[+]`, position, and messages.
+Click text to place the caret, use the wheel to scroll, or use Vim motions. `j`/`k` move by source
+line and `gj`/`gk` by displayed row. Wide code and tables keep their columns: **Alt+Left/Right**
+pans the current block. `:set nowrap` also allows horizontal movement on prose; `:set wrap`
+restores wrapping. `:set number` / `:set nonumber` controls Source line numbers.
+
+### Vim editing
+
+The editor starts in **Normal** mode. Press `i` to insert text, then **Esc** or **Ctrl+C** to
+return. These daily Vim commands are supported; counts apply where appropriate, such as `3w`,
+`2dd`, or `d2w`:
+
+| Keys | Action |
+| --- | --- |
+| `h j k l`, arrows | Move left, down, up, right |
+| `w b e`, `0 ^ $` | Words; line start, first non-space, line end |
+| `gg`, `G`, `:42` | First line, last line, numbered line |
+| `f F t T`, `; ,`, `%` | Find/till character, repeat/reverse find, matching bracket |
+| `Ctrl+F`, `Ctrl+B`, Page Down/Up | Move a page |
+| `i a I A`, `o O` | Insert/append; open a line below/above |
+| `d c y` + motion, `dd cc yy` | Delete, change, yank; whole-line variants |
+| `iw aw`, `i(`/`a(`, `i[`/`a[`, `i{`/`a{`, `i"`/`a"`, `i'`/`a'` | Word, bracket and quote text objects |
+| `x`, `r` + character, `J` | Delete character, replace character, join lines |
+| `v`, `V` | Character or line Visual selection; then `d`, `c`, or `y` |
+| `p P` | Paste the internal unnamed register after/before the caret |
+| `u`, `Ctrl+R`, `.` | Undo, redo, repeat the last edit |
+| `/pattern`, `?pattern`, `n N` | Search forward/backward; repeat/reverse |
+
+Search and substitution use **POSIX extended regular expressions**, rather than Vim's regular
+expression dialect. Use parentheses directly for groups, and `\1` in replacements for captured
+text. `:s/old/new/g` replaces on the current line; `:%s/old/new/gc` searches the whole document
+and asks before each replacement (`y`, `n`, `a`, `q`, `l`). Without `g`, replace the first match
+per line. Bracketed terminal paste is one text insertion and one undo operation, even when its
+text resembles commands.
+
+The internal register is separate from the system clipboard. This is a single-document Vim mode;
+plugins, macros, multiple buffers, and Vim configuration files are not supported. `:help` or **F1**
+opens a command reference; scroll it with `j`/`k`, Page Up/Down or the wheel, and close with Esc or q.
+
+### Saving and leaving
+
+Saving is manual. `:w` saves the current file; `:w path` names a draft or saves to another path.
+`:wq` saves and quits, `:x` saves if changed and quits, and `:q` quits only if there are no edits.
+`:q!` discards edits. `:e path` opens another document after checking for unsaved changes;
+`:e! path` discards the current edits. Original UTF-8 BOM and CRLF line endings are retained;
+inserted newlines follow the document's line endings.
+
+If another program changes the file, saving is refused. Use `:w another.md` to keep both versions,
+or explicitly overwrite with `:w!` / `:wq!`. Existing destinations of Save As also require `!`.
+Ctrl+C cancels an operation and keeps the document open. Ctrl+Z suspends to your shell; `fg`
+resumes with the buffer intact. Normal exit and suspension restore the terminal settings. Process
+termination ends the editor without saving, so save edits before closing its terminal.
+
+For noninteractive output, `render` defaults to the existing standalone HTML format.
+`--format terminal` writes rendered text; `--width N` sets prose width (default: terminal width,
+or 80 in a pipe), and `--color auto|always|never` controls ANSI color. Wide code and tables remain
+unwrapped. Control characters in the document are displayed as text, so they cannot inject terminal
+commands. `cat` deliberately writes the original bytes unchanged. Native Windows builds provide
+`cat` and HTML `render`; interactive and terminal rendering commands are available through WSL.

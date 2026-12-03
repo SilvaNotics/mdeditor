@@ -19,6 +19,22 @@ and inside the portable archive produced by `scripts/package.py`.
 
 MDEditor itself is Apache-2.0; the repository licence is [`LICENSE.md`](../LICENSE.md) at the root.
 
+## Terminal CLI dependencies
+
+The interactive C CLI additionally compiles these pinned source dependencies. Its CMake install
+copies their upstream notices to `share/mdeditor/licenses/`; they are not linked into the desktop
+application or copied into its license bundle.
+
+| Component | Version | License | Installed notice |
+| --- | --- | --- | --- |
+| utf8proc | v2.10.0 | MIT; Unicode data notice | `utf8proc-LICENSE.txt` |
+| Tree-sitter | v0.25.10 | MIT | `Tree-sitter-LICENSE.txt` |
+| Tree-sitter Unicode tables | Bundled with runtime | Unicode/ICU data notices | `Tree-sitter-Unicode-LICENSE.txt` |
+| tree-sitter-markdown | v0.5.3 | MIT | `Tree-sitter-Markdown-LICENSE.txt` |
+
+The CLI links the operating system's wide-character ncurses library. The CLI's CMake file records
+source archive hashes and installs notices from the fetched source trees.
+
 ## DEPENDENCIES.txt
 
 `DEPENDENCIES.txt` is generated, not committed. `apps/desktop/scripts/licenses.mjs` collects the
