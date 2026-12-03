@@ -51,8 +51,9 @@ them as rules, not suggestions.
 - Verify CLI interaction through a real PTY, including saved bytes, dirty quit, resize, paste,
   suspension/resume and terminal settings restoration. Rendering offsets are source UTF-8 byte
   ranges; terminal columns are display cells. Check Chinese and combining characters on screen.
-  Save termios before initializing ncurses and restore it on exit and suspension; macOS SDK
-  ncurses' `endwin()` alone does not restore every original terminal flag.
+  On macOS, exclude only the kernel-managed `PENDIN` bit when comparing restored termios:
+  XNU sets it on return to canonical mode and clears it on the next input read. Keep comparing
+  all configured flags, speeds and control characters.
 - Call ncurses `resizeterm()` only when `is_term_resized()` reports a dimension change. An
   unconditional call queues another `KEY_RESIZE`, causing an endless redraw loop that starves input.
 - **Windows exe**: the front end must already be built by WSL (`npm run build`); no Node is needed on

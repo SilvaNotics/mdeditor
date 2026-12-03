@@ -19,11 +19,20 @@ import time
 UTF8_LOCALE = "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
 
 
+def terminal_settings(fd):
+    settings = termios.tcgetattr(fd)
+    if sys.platform == "darwin":
+        # XNU sets PENDIN when ICANON is restored and clears it on the next read.
+        # This is pending-input state, not a leaked terminal configuration.
+        settings[3] &= ~termios.PENDIN
+    return settings
+
+
 class Terminal:
     def __init__(self, binary, path, command="edit", width=80, height=24,
                  term="xterm-256color"):
         self.master, self.slave = os.openpty()
-        self.original = termios.tcgetattr(self.slave)
+        self.original = terminal_settings(self.slave)
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ,
                     struct.pack("HHHH", height, width, 0, 0))
         self.output = bytearray()
@@ -76,7 +85,7 @@ class Terminal:
         code = self.process.wait(timeout=8)
         self.read(0.05)
         assert code == 0, (code, self.output)
-        restored = termios.tcgetattr(self.slave)
+        restored = terminal_settings(self.slave)
         assert restored == self.original, (
             f"Terminal mode leaked: original={self.original!r}, restored={restored!r}")
 
@@ -118,20 +127,20 @@ def suspend_resume(binary, note):
     try:
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         until(b"JOB_READY>")
-        original = termios.tcgetattr(master)
+        original = terminal_settings(master)
         command = f"{shlex.quote(binary)} {shlex.quote(str(note))}\n"
         os.write(master, command.encode())
         until(b"NORMAL")
         os.write(master, b"iSaved \x1a")
         until(b"Stopped")
-        assert termios.tcgetattr(master) == original, "Suspend leaked terminal mode"
+        assert terminal_settings(master) == original, "Suspend leaked terminal mode"
         assert note.read_text() == "original\n"
         os.write(master, b"fg\n")
         until(b"INSERT")
         os.write(master, b"\x1b:wq\r")
         until(b"JOB_READY>")
         assert note.read_text() == "Saved original\n", note.read_bytes()
-        assert termios.tcgetattr(master) == original, "Resume/exit leaked terminal mode"
+        assert terminal_settings(master) == original, "Resume/exit leaked terminal mode"
         os.write(master, b"exit\n")
         _, status = os.waitpid(pid, 0)
         assert os.waitstatus_to_exitcode(status) == 0

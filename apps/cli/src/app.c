@@ -18,7 +18,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <termios.h>
 #include <unistd.h>
 #include <utf8proc.h>
 
@@ -622,11 +621,6 @@ int cli_app_run(const char *path, bool create, bool readonly) {
               stderr);
         return 1;
     }
-    struct termios terminal_mode;
-    if (tcgetattr(STDIN_FILENO, &terminal_mode) != 0) {
-        perror("mdeditor: could not read terminal settings");
-        return 1;
-    }
     if (!setlocale(LC_ALL, "") || MB_CUR_MAX < 4) {
         fputs("mdeditor: a UTF-8 locale is required (for example LC_CTYPE=en_US.UTF-8)\n", stderr);
         return 1;
@@ -653,7 +647,6 @@ int cli_app_run(const char *path, bool create, bool readonly) {
         setenv("ESCDELAY", "25", 0);
     SCREEN *screen = newterm(NULL, stdout, stdin);
     if (!screen) {
-        tcsetattr(STDIN_FILENO, TCSANOW, &terminal_mode);
         fputs("mdeditor: terminal initialization failed; check TERM\n", stderr);
         cli_vim_destroy(&app.vim);
         cli_buffer_destroy(&app.buffer);
@@ -702,7 +695,6 @@ int cli_app_run(const char *path, bool create, bool readonly) {
             fputs("\033[?2004l", stdout);
             def_prog_mode();
             endwin();
-            tcsetattr(STDIN_FILENO, TCSANOW, &terminal_mode);
             fflush(stdout);
             struct sigaction stop = {0};
             stop.sa_handler = SIG_DFL;
@@ -746,9 +738,5 @@ int cli_app_run(const char *path, bool create, bool readonly) {
     cli_buffer_destroy(&app.buffer);
     if (result)
         fputs("mdeditor: could not lay out document\n", stderr);
-    if (tcsetattr(STDIN_FILENO, TCSANOW, &terminal_mode) != 0) {
-        perror("mdeditor: could not restore terminal settings");
-        result = 1;
-    }
     return result;
 }
