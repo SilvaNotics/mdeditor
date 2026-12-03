@@ -181,7 +181,7 @@ fn collect_images(markdown: &str, directory: Option<&Path>) -> (Vec<Image>, usiz
                 total += bytes.len();
                 images.push(Image {
                     filename: image_name(&source),
-                    source,
+                    source: markdown_image_source(&source),
                     bytes,
                 });
             }
@@ -189,6 +189,15 @@ fn collect_images(markdown: &str, directory: Option<&Path>) -> (Vec<Image>, usiz
         }
     }
     (images, remote, missing)
+}
+
+/// Match the URL in rdocx's pulldown-cmark HTML projection, after HTML attribute decoding.
+/// In particular, Windows backslashes, spaces and non-ASCII bytes become percent escapes.
+fn markdown_image_source(source: &str) -> String {
+    let mut escaped = String::new();
+    pulldown_cmark_escape::escape_href(&mut escaped, source)
+        .expect("writing an image URL to a string cannot fail");
+    escaped.replace("&#x27;", "'").replace("&amp;", "&")
 }
 
 /// The destinations of Markdown images, in document order. The scanner ignores fenced blocks and
@@ -664,5 +673,59 @@ mod tests {
         });
         assert!(media, "the Word package contains no embedded picture");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn epub_keeps_local_pictures_and_links_them_from_the_chapter() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("mdeditor-epub-images-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = include_bytes!("../icons/32x32.png");
+        let image = dir.join("图片 & 'sample.png");
+        std::fs::write(&image, png).unwrap();
+        for (index, source) in [
+            "图片 & 'sample.png".to_owned(),
+            image.to_string_lossy().into_owned(),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let markdown = format!("# Images\n\n![Figure](<{source}>)\n");
+            let (images, remote, missing) = collect_images(&markdown, Some(&dir));
+            assert_eq!((images.len(), remote, missing), (1, 0, 0), "{source}");
+            let resources = images
+                .iter()
+                .map(|image| HtmlImageResource {
+                    source: &image.source,
+                    bytes: &image.bytes,
+                    filename: &image.filename,
+                })
+                .collect::<Vec<_>>();
+            let read = Document::from_markdown_with_options(&markdown, None, &resources).unwrap();
+            let path = dir.join(format!("note-{index}.epub"));
+            let diagnostics = read.document.save_epub(&path).unwrap();
+            crate::epub::add_margins(&path).unwrap();
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+            let mut media = Vec::new();
+            let mut chapter = String::new();
+            for n in 0..archive.len() {
+                let mut entry = archive.by_index(n).unwrap();
+                let name = entry.name().unwrap().into_owned();
+                if name.contains("/images/") {
+                    media.push(name.clone());
+                }
+                if name.ends_with(".xhtml") {
+                    entry.read_to_string(&mut chapter).unwrap();
+                }
+            }
+            assert_eq!(
+                media.len(),
+                1,
+                "{source}: read={:?}, export={diagnostics:?}",
+                read.diagnostics
+            );
+            assert!(chapter.contains("<img"), "{source}: {chapter}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

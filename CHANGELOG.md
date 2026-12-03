@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.3 — 2026-12-03
+
+- Recognize `==highlight==` in the formatting toolbar and context menu. Toggling an active highlight removes its existing delimiters and preserves the selection, including partial selections and a caret inside the span.
+- Explain local EPUB import in Settings, including the optional Pandoc converter, built-in fallback, and a link to installation instructions. The section is searchable by Pandoc.
+- Use a gear icon for Settings in the sidebar, File menu, and settings dialog, and remove the decorative settings subtitle.
+- Format footnotes as superscript references and a compact, separated note list in Live preview and Reading. Click a reference to jump to its note; links use the pointer cursor and support Enter without navigating the webview. Preserve the link during a real mouse press instead of exposing its Markdown source before click.
+- Show endnotes with left-aligned bracketed numbers such as `[1]`, without list indentation or repeated return arrows. Click Live footnote text to edit its source definition with normal undo history. Keep adjacent references and references inside highlights, rendered tables and HTML consistent with the rest of the document.
+- Remove the automatic-save status from the Settings sidebar; save errors remain visible.
+- Give Live prose the configured text width without counting its side padding against it, and widen Live preview and Reading by another 160 px when the editor pane has at least 1000 px available.
+- Remember the normal window size separately from its maximized state. Reopening a maximized window and restoring it now returns to its previous normal dimensions; old sessions containing screen-sized restore bounds use the configured window size.
+- Keep local pictures in EPUB and Word exports when their paths contain Windows backslashes, spaces or non-ASCII characters. Resource names now match the Markdown converter's encoded image URLs.
+
 ## 0.6.2 — 2026-12-03
 
 - Preserve drafts and files edited or opened while startup settings or session documents are loading. Restored tabs merge into the current tabs without replacing new work or duplicating an already open file.

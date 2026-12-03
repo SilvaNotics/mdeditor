@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
-import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings2, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
+import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
 import { EditorState, Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -21,7 +21,8 @@ import { displayName, FileTree, workspaceParts, type FileInfo, type Folder, type
 import { foldsChanged, foldsOf, parseSession, restoreFolds, type Session, type SessionFolds } from './session';
 import { collectHeadings, type Heading } from './markdown-structure';
 import { outlineRows, outlineTree } from './outline';
-import { livePreview } from './live-preview';
+import { jumpToLiveFootnote, livePreview } from './live-preview';
+import { scrollToFootnote } from './footnotes';
 import { Autosave } from './autosave';
 import { useSettings, type SettingsState } from './settings-state';
 import { defaultEditorPreferences, type EditorPreferences } from './preferences';
@@ -104,6 +105,7 @@ function App({ settings }: { settings: SettingsState }) {
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sessionReady, setSessionReady] = useState(() => !isTauri());
+  const normalWindow = useRef({ width: 0, height: 0 });
   const openSettings = () => setSettingsOpen(true);
   const preferencesRef = useRef<EditorPreferences>(settings.preferences.editor);
   preferencesRef.current = settings.preferences.editor;
@@ -721,6 +723,7 @@ function App({ settings }: { settings: SettingsState }) {
         { kind: 'separator' },
         { label: t('bold'), icon: Bold, checked: context.format.bold, onSelect: () => run(inlineCommands.bold) },
         { label: t('italic'), icon: Italic, checked: context.format.italic, onSelect: () => run(inlineCommands.italic) },
+        { label: t('highlight'), icon: Highlighter, checked: context.format.highlight, onSelect: () => run(inlineCommands.highlight) },
         { label: t('strikethrough'), icon: Strikethrough, checked: context.format.strikethrough, onSelect: () => run(inlineCommands.strikethrough) },
         { label: t('inlineCode'), icon: Code2, checked: context.format.code, onSelect: () => run(inlineCommands.code) },
         { label: t('link'), icon: Link2, checked: context.format.link, onSelect: () => run(inlineCommands.link) },
@@ -820,7 +823,13 @@ function App({ settings }: { settings: SettingsState }) {
     if (!isTauri() || !sessionReady) return;
     try {
       const remembered = getCurrentWindow();
-      const [size, maximized] = await Promise.all([remembered.innerSize(), remembered.isMaximized()]);
+      const wasMaximized = await remembered.isMaximized();
+      const measured = wasMaximized ? null : await remembered.innerSize();
+      const maximized = await remembered.isMaximized();
+      if (!wasMaximized && !maximized && measured && measured.width >= 520 && measured.height >= 400) {
+        normalWindow.current = { width: measured.width, height: measured.height };
+      }
+      const size = normalWindow.current;
       const openTabs = tabs.filter((tab) => tab.file);
       const folds: Record<string, SessionFolds[]> = {};
       for (const tab of openTabs) folds[tab.file!.path] = foldsOf(tab.state);
@@ -834,7 +843,7 @@ function App({ settings }: { settings: SettingsState }) {
         outlineWidth: outlineWidth ?? null,
         tabs: openTabs.map((tab) => tab.file!.path),
         active: Math.max(0, openTabs.indexOf(active)),
-        window: { width: size.width, height: size.height, maximized },
+        window: { width: size.width, height: size.height, maximized, normal: true },
         folds,
       };
       await invoke('save_session', { state: JSON.stringify(state) });
@@ -867,6 +876,9 @@ function App({ settings }: { settings: SettingsState }) {
       ]);
       if (disposed) return;
       const remembered = parseSession(raw);
+      if (remembered && (!remembered.window.maximized || remembered.window.normal)) {
+        normalWindow.current = { width: remembered.window.width, height: remembered.window.height };
+      }
       const handed = startup ? [startup, ...pending] : pending;
       if (handed.length) {
         for (const file of handed) openDefaultRef.current(file);
@@ -920,9 +932,24 @@ function App({ settings }: { settings: SettingsState }) {
       void invoke('open_external', { url }).catch((error) => setFileError(String(error)));
     };
     const linkIn = (target: EventTarget | null) => target instanceof Element ? target.closest('a[data-href]') : null;
+    // A native press inside contenteditable moves its selection before click. That would expose
+    // the footnote's source and remove the link before the release can activate it.
+    const mousedown = (event: MouseEvent) => {
+      if (event.button === 0 && event.target instanceof Element && event.target.closest('a[data-footnote-target]')) event.preventDefault();
+    };
+    const footnote = (target: EventTarget | null) => {
+      const anchor = target instanceof Element ? target.closest<HTMLElement>('a[data-footnote-target]') : null;
+      const id = anchor?.dataset.footnoteTarget;
+      if (!anchor || !id) return false;
+      if (previewHost.current?.contains(anchor) && previewHost.current.parentElement) {
+        scrollToFootnote(previewHost.current, previewHost.current.parentElement, id);
+      } else if (editor.current?.dom.contains(anchor)) jumpToLiveFootnote(editor.current, id);
+      return true;
+    };
     // A rendered link is a finished element, so a plain click opens it. Links still being edited in
     // live preview are `.live-link` spans in the text, and those keep the modifier.
     const click = (event: MouseEvent) => {
+      if (footnote(event.target)) { event.preventDefault(); return; }
       const anchor = linkIn(event.target);
       if (anchor) {
         event.preventDefault();
@@ -933,12 +960,15 @@ function App({ settings }: { settings: SettingsState }) {
       if (live && (event.ctrlKey || event.metaKey)) { event.preventDefault(); open(linkTarget(live.getAttribute('data-href'))); }
     };
     const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' && footnote(event.target)) { event.preventDefault(); return; }
       const anchor = event.key === 'Enter' ? linkIn(event.target) : null;
       if (anchor) { event.preventDefault(); open(linkTarget(anchor.getAttribute('data-href'))); }
     };
+    window.document.addEventListener('mousedown', mousedown, true);
     window.document.addEventListener('click', click, true);
     window.document.addEventListener('keydown', keydown, true);
     return () => {
+      window.document.removeEventListener('mousedown', mousedown, true);
       window.document.removeEventListener('click', click, true);
       window.document.removeEventListener('keydown', keydown, true);
     };
@@ -1084,7 +1114,7 @@ function App({ settings }: { settings: SettingsState }) {
               </div>
               <hr />
               <button type="button" disabled={working} onClick={() => { close(); openSettings(); }}>
-                <Settings2 size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
+                <Settings size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
               </button>
             </div>}
           </Menu>
@@ -1173,7 +1203,7 @@ function App({ settings }: { settings: SettingsState }) {
         if (!preview) keepNext.current = parts.join('\u0000');
         void perform(parts, active, preview);
       }} footer={<button className="settings-trigger" type="button" disabled={working} onClick={() => openSettings()}>
-        <Settings2 size={16} aria-hidden="true" />{t('settings')}
+        <Settings size={16} aria-hidden="true" />{t('settings')}
       </button>} />
     <main className="workspace">
       <section className="document-pane" aria-label={t('document')}>
@@ -1217,7 +1247,7 @@ function App({ settings }: { settings: SettingsState }) {
             const pressed = label === 'heading' ? currentFormat.heading === level
               : label === 'bullets' || label === 'numbers' || label === 'tasks' ? currentFormat.list === label
               : label === 'inlineCode' ? currentFormat.code
-              : label === 'bold' || label === 'italic' || label === 'strikethrough' || label === 'link' || label === 'quote' ? currentFormat[label] : undefined;
+              : label === 'bold' || label === 'italic' || label === 'strikethrough' || label === 'highlight' || label === 'link' || label === 'quote' ? currentFormat[label] : undefined;
             return <button type="button" className="icon-button" key={`${label}-${level ?? ''}`} aria-pressed={pressed}
             title={label === 'heading' ? t(label, { level: level ?? 1 }) : t(label)} aria-label={label === 'heading' ? t(label, { level: level ?? 1 }) : t(label)}
             disabled={working} onMouseDown={(event) => event.preventDefault()} onClick={() => run(command)}><Icon size={15} aria-hidden="true" /></button>;

@@ -27,7 +27,7 @@ const math: MarkdownConfig = {
 };
 
 const highlight: MarkdownConfig = {
-  defineNodes: ['MarkSpan'],
+  defineNodes: ['MarkSpan', 'HighlightMark'],
   parseInline: [{
     name: 'MarkSpan',
     after: 'Escape',
@@ -38,14 +38,31 @@ const highlight: MarkdownConfig = {
         if (context.char(end) === 92) { end++; continue; }
         if (context.char(end) !== 61 || context.char(end + 1) !== 61) continue;
         if (end === opening) return -1;
-        return context.addElement(context.elt('MarkSpan', start, end + 2));
+        return context.addElement(context.elt('MarkSpan', start, end + 2, [
+          context.elt('HighlightMark', start, opening),
+          ...context.parser.parseInline(context.slice(opening, end), opening),
+          context.elt('HighlightMark', end, end + 2),
+        ]));
       }
       return -1;
     },
   }],
 };
 
-export const markdownSupport = markdown({ base: markdownLanguage, extensions: [math, highlight], completeHTMLTags: false });
+const footnote: MarkdownConfig = {
+  defineNodes: ['FootnoteReference'],
+  parseInline: [{
+    name: 'FootnoteReference',
+    before: 'Link',
+    parse(context, next, start) {
+      if (next !== 91 || context.char(start + 1) !== 94) return -1;
+      const match = /^\[\^([^\s\[\]]{1,75})\]/.exec(context.slice(start, Math.min(context.end, start + 78)));
+      return match ? context.addElement(context.elt('FootnoteReference', start, start + match[0].length)) : -1;
+    },
+  }],
+};
+
+export const markdownSupport = markdown({ base: markdownLanguage, extensions: [math, highlight, footnote], completeHTMLTags: false });
 
 export interface Heading {
   from: number;

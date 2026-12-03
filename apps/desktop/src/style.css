@@ -169,7 +169,7 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 .modes { border: 1px solid var(--border); border-radius: .4rem; gap: .05rem; padding: .12rem; background: var(--background); }
 .modes button { display: inline-flex; align-items: center; gap: .32rem; padding: .28rem .42rem; border: 0; border-radius: .26rem; background: transparent; color: var(--muted); font-size: .72rem; white-space: nowrap; }
 .modes button[aria-pressed="true"], .outline-toggle[aria-expanded="true"] { background: var(--panel); color: var(--accent); }
-.document-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.document-body { flex: 1; min-height: 0; position: relative; overflow: hidden; container-type: inline-size; }
 .editor-host, .cm-editor, .preview-scroll { height: 100%; }
 /* A pane keeps its own wheel and touch scrolling: when it reaches an end the gesture stops instead
    of chaining to the window and dragging the bar and the side panels along. */
@@ -197,6 +197,18 @@ button.danger:hover:not(:disabled) { background: var(--error); filter: brightnes
 .rendered a { color: var(--accent); }
 .rendered a[data-href] { cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
 .rendered a[data-href]:hover { filter: brightness(1.15); }
+.rendered a[data-footnote-target], .cm-editor a[data-footnote-target] { color: var(--accent); cursor: pointer; text-decoration: none; }
+.rendered a[data-footnote-target]:hover, .cm-editor a[data-footnote-target]:hover { text-decoration: underline; }
+.footnote-ref { font-size: .75em; line-height: 0; vertical-align: super; }
+.rendered .footnotes { position: relative; margin-top: 2rem; padding-top: .9rem; font-size: .875em; line-height: 1.55; }
+.rendered .footnotes::before { content: ''; position: absolute; top: 0; left: 0; width: 8rem; max-width: 30%; border-top: 1px solid var(--border); }
+.rendered .footnotes > ol { list-style: none; padding: 0; margin: 0; }
+.rendered .footnotes > ol > li { padding: 0; margin-block: .5em; scroll-margin-block: 1.5rem; }
+.rendered .footnotes > ol > li::before { content: '[' counter(list-item) '] '; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rendered .footnotes > ol > li > p:first-child { display: inline; }
+.rendered .footnotes li > p { margin-block: .35em; }
+.live-footnotes .footnotes > ol > li { cursor: text; }
+.rendered .footnotes li:focus, a[data-footnote-target]:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 .rendered img { display: inline-block; max-width: 100%; height: auto; }
 .rendered .preview-diagram { display: block; margin: 1rem auto; }
 .rendered summary { cursor: pointer; }
@@ -417,7 +429,12 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 .app[data-statusbar="false"] { grid-template-rows: 2.8rem minmax(0, 1fr) 0; }
 .app[data-platform="mac"][data-statusbar="false"] { grid-template-rows: 3.25rem minmax(0, 1fr) 0; }
 .reading { max-width: var(--document-width, 45rem); }
-.editor-host[data-mode="live"] .cm-content { max-width: var(--document-width, 51rem); width: 100%; }
+.editor-host[data-mode="live"] .cm-content { max-width: calc(var(--document-width, 720px) + 2 * clamp(1rem, 5vw, 3rem)); width: 100%; }
+/* Use the editor pane's available width, including when the sidebars are resized. */
+@container (min-width: 1000px) {
+  .reading { max-width: calc(var(--document-width, 720px) + 160px); }
+  .editor-host[data-mode="live"] .cm-content { max-width: calc(var(--document-width, 720px) + 160px + 2 * clamp(1rem, 5vw, 3rem)); }
+}
 .rendered :is(h1,h2,h3,h4,h5,h6), :is(.live-heading-1,.live-heading-2,.live-heading-3,.live-heading-4,.live-heading-5,.live-heading-6) { color: var(--heading); }
 .rendered a, .live-link { color: var(--link); }
 .rendered blockquote, .live-quote { color: var(--quote); }

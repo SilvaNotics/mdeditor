@@ -2645,12 +2645,13 @@ checksum = "4facc753ae494aeb6e3c22f839b158aebd4f9270f55cd3c79906c45476c47ab4"
 
 [[package]]
 name = "mdeditor-desktop"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "cap-std",
  "cmake",
  "html2md",
  "libc",
+ "pulldown-cmark-escape",
  "rdocx",
  "reqwest",
  "roxmltree 0.21.2",

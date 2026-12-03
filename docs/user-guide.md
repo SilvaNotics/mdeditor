@@ -21,6 +21,17 @@ as more open, stop at a readable minimum, and then scroll inside the strip.
 - **Reading** displays the rendered document with tables, task lists, equations, and diagrams. Task checkboxes remain interactive. The
   [example document](../examples/preview.md) exercises the renderer offline.
 
+## Footnotes
+
+Footnotes use `[^label]` in the text and `[^label]: Note text` on a separate line. Live preview and
+Reading display numbered superscript references and smaller, left-aligned endnotes with bracketed
+numbers such as `[1]`. Click a reference to jump to its note; Tab and Enter also activate the link.
+In Live preview, click the note text to edit its Markdown definition; moving the
+caret back to the document restores the rendered footnote list.
+
+The readable-width setting controls the text itself, excluding side padding. When the editor pane
+is at least 1000 px wide, Live preview and Reading allow another 160 px of text width.
+
 ## Files and folders
 
 The sidebar lists the folder's Markdown files and sub-folders. Right-click a row for **New file**,
@@ -92,7 +103,8 @@ this is the only editor menu.
 EPUB are built from the note's Markdown. On Windows, PDF uses the rendered reading view through
 WebView2. macOS and Linux use the native document renderer; PDF styling can differ from the editor.
 Both PDF paths save directly to a chosen file. Word and EPUB embed local images and report skipped
-remote or missing images in the completion notice.
+remote or missing images in the completion notice. Local image paths can be relative to the note or
+absolute, including Windows paths and names containing spaces or non-ASCII characters.
 
 **File → Import** accepts PDF, Word, and EPUB. PDF and Word go through the [MinerU](https://mineru.net)
 online API: enter a token from your MinerU account in **Settings → Import**, pick the OCR language
@@ -173,7 +185,7 @@ close the bar on the right. On macOS the system window buttons and the applicati
 
 Open **Settings** from the sidebar, the **File** menu, or Ctrl/⌘+,. Its searchable categories cover General, Editor, Appearance, Files & saving, Import, and Keyboard shortcuts. Preferences save automatically and apply immediately. The interface is available in English, Simplified Chinese, Japanese, French, German, and Russian.
 
-The formatting toolbar highlights active formats, matching the editor context menu's check marks. Clicking an active inline format removes that Markdown span's delimiters, including when the caret is inside it or only part of its content is selected. Other nested formats and the selection are preserved.
+The formatting toolbar highlights active formats, including `==highlight==`, matching the editor context menu's check marks. Clicking an active inline format removes that Markdown span's delimiters, including when the caret is inside it or only part of its content is selected. Other nested formats and the selection are preserved.
 
 Untitled draft names follow the interface language, including after editing. Tabs, the document heading and window title omit Markdown extensions; saved filenames and paths keep their extensions.
 
@@ -181,7 +193,7 @@ Untitled draft names follow the interface language, including after editing. Tab
 - Editor controls Source line numbers and active-line highlighting, line wrapping, spaces or tabs, indent width, bracket/quote pairing, and spellcheck.
 - Appearance chooses a native theme and sets the document font family, 12–32 px text size, line height, and readable width. Code has its own font and 10–32 px size, applied to Source, inline code and preview code blocks, including while editing a block in Live preview. Source line numbers have a separate font and 10–32 px size; their font can also follow code. Font choices use installed system fonts and fall back to monospace. Disabling readable width lets the document fill its pane.
 - Files & saving enables autosave for named files and sets its delay from 250 ms to 5 s. Untitled drafts always need a save location. With autosave off, Ctrl/⌘+S saves explicitly and closing a dirty tab asks what to do.
-- Import keeps the MinerU API key and OCR language settings. Keyboard shortcuts lists the existing editing commands.
+- Import keeps the MinerU API key and OCR language settings, and explains local EPUB conversion. Pandoc is optional: install it, add it to PATH, and restart MDEditor to use it automatically; the built-in converter handles missing or failed Pandoc runs. The section links to the Pandoc installation guide and can be found by searching for Pandoc. Keyboard shortcuts lists the existing editing commands.
 
 Themes include Daylight, Midnight, Paper, Evergreen, Catppuccin Latte and Mocha, Nord, Tokyo Night, Gruvbox Light and Dark, plus Follow system. Each supplies 31 roles for surfaces, text, Markdown, code syntax, and diagram series. The palette previews let you compare themes before choosing one.
 

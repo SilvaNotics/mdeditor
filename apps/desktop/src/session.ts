@@ -12,6 +12,8 @@ export interface SessionWindow {
   width: number;
   height: number;
   maximized: boolean;
+  /** Width and height describe the normal window, including when it is currently maximized. */
+  normal?: boolean;
 }
 
 /**
@@ -93,6 +95,7 @@ export function parseSession(raw: string | null | undefined): Session | null {
       width: readSize(window.width) ?? 0,
       height: readSize(window.height) ?? 0,
       maximized: window.maximized === true,
+      ...(window.normal === true ? { normal: true } : {}),
     },
     folds,
   };

@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings2, Type, X } from 'lucide-react';
+import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings, Type, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { languages, supportedLanguage, useTranslation, type Message } from './locale';
 import { builtInThemes } from './themes';
@@ -18,11 +18,11 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
   const p = state.preferences.editor;
   const update = (change: Partial<EditorPreferences>) => { void state.updateEditor(change); };
   const categories = [
-    { id: 'general', title: 'generalSettings', description: 'generalDescription', icon: Settings2 },
+    { id: 'general', title: 'generalSettings', description: 'generalDescription', icon: Settings },
     { id: 'editor', title: 'editorSettings', description: 'editorDescription', icon: Type },
     { id: 'appearance', title: 'appearance', description: 'appearanceDescription', icon: Palette },
     { id: 'files', title: 'filesSettings', description: 'filesDescription', icon: FileText },
-    { id: 'import', title: 'mineru', description: 'mineruKeyHint', icon: KeyRound },
+    { id: 'import', title: 'mineru', description: 'importDescription', icon: KeyRound },
     { id: 'keyboard', title: 'keyboardSettings', description: 'shortcutsHint', icon: Keyboard },
   ] as const;
   const toggle = (key: keyof EditorPreferences, label: Message) => <input type="checkbox" role="switch" aria-label={t(label)}
@@ -75,24 +75,24 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
   return <dialog ref={dialog} className="settings-dialog" aria-labelledby="settings-title" onClose={onClose}>
     <div className="settings-frame">
       <aside className="settings-sidebar">
-        <div className="settings-brand"><span className="settings-brand-icon"><Settings2 size={20} /></span><div><h2 id="settings-title">{t('settings')}</h2><small>MDEditor</small></div></div>
+        <div className="settings-brand"><span className="settings-brand-icon"><Settings size={20} /></span><div><h2 id="settings-title">{t('settings')}</h2><small>MDEditor</small></div></div>
         <div className="settings-search"><Search size={15} aria-hidden="true" /><input aria-label={t('searchSettings')} placeholder={t('searchSettings')} value={search} onChange={(event) => setSearch(event.target.value)} />
           {search && <button className="icon-button" aria-label={t('close')} onClick={() => setSearch('')}><X size={13} /></button>}</div>
         <nav aria-label={t('settings')}>{categories.map(({ id, title, icon: Icon }) => <button key={id} type="button" aria-current={category === id && !query ? 'page' : undefined}
           onClick={() => { setCategory(id); setSearch(''); }}><Icon size={17} aria-hidden="true" />{t(title)}</button>)}</nav>
-        <div className="settings-sidebar-footer"><span role="status">{state.busy ? t('saving') : t('settingsSaved')}</span></div>
       </aside>
       <div className="settings-main">
-        <header className="settings-header"><div><p>{t('settingsSubtitle')}</p><h3>{query ? t('searchSettings').replace('…', '') : t(current.title)}</h3></div>
+        <header className="settings-header"><div><h3>{query ? t('searchSettings').replace('…', '') : t(current.title)}</h3></div>
           <button className="icon-button settings-close" type="button" title={t('close')} aria-label={t('close')} autoFocus onClick={() => dialog.current?.close()}><X size={19} aria-hidden="true" /></button></header>
         <fieldset className="settings-content" disabled={!state.ready}>
           {visible.map(({ id, title, description }) => {
             const pageMatch = matches(t(title), t(description));
             const filtered = (rows[id] ?? []).filter(({ label, hint }) => pageMatch || matches(t(label), hint ? t(hint) : ''));
             const showTheme = id === 'appearance' && (pageMatch || matches(t('theme'), t('nativeThemes'), ...builtInThemes.map(({ name }) => name), ...state.custom.map(({ name }) => name)));
-            const showImport = id === 'import' && (pageMatch || matches(t('mineruKey'), t('mineruLanguage')));
+            const showImport = id === 'import' && (pageMatch || matches(t('pdfWordImport'), t('mineruKey'), t('mineruLanguage'), t('mineruKeyHint')));
+            const showEpub = id === 'import' && (pageMatch || matches(t('epubImport'), t('epubImportHint'), t('pandocInstallHint')));
             const showKeyboard = id === 'keyboard' && (pageMatch || matches(t('save'), t('findReplace'), t('bold'), t('italic')));
-            if (!filtered.length && !showTheme && !showImport && !showKeyboard) return null;
+            if (!filtered.length && !showTheme && !showImport && !showEpub && !showKeyboard) return null;
             results++;
             return <section className="settings-section" key={id}>
               {query && <h3>{t(title)}</h3>}<p className="settings-description">{t(description)}</p>
@@ -101,6 +101,14 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
               {id === 'appearance' && filtered.length > 0 && <div className="typography-preview"><strong>{t('typographyPreview')}</strong><p>{t('previewSentence')}</p><code>const words = "Hello, world";</code></div>}
               {id === 'files' && <p className="settings-note">{t('manualSaveHint')}</p>}
               {showImport && <MineruSection state={state} />}
+              {showEpub && <section className="epub-settings" aria-labelledby="epub-import-title">
+                <h3 id="epub-import-title">{t('epubImport')}</h3>
+                <p className="settings-note">{t('epubImportHint')}</p>
+                <p className="settings-note">{t('pandocInstallHint')}</p>
+                <button type="button" className="settings-link" onClick={() => {
+                  void invoke('open_external', { url: 'https://pandoc.org/installing.html' }).catch(() => {});
+                }}><ExternalLink size={14} aria-hidden="true" />{t('pandocDocs')}</button>
+              </section>}
               {showKeyboard && <ShortcutList />}
             </section>;
           })}
@@ -160,7 +168,7 @@ function MineruSection({ state }: { state: SettingsState }) {
   }
 
   return <section className="import-settings" aria-labelledby="import-title">
-    <h3 id="import-title"><KeyRound size={16} aria-hidden="true" />{t('mineru')}</h3>
+    <h3 id="import-title"><KeyRound size={16} aria-hidden="true" />{t('pdfWordImport')}</h3>
     <div className="setting-row">
       <label htmlFor="settings-mineru-key">{t('mineruKey')}</label>
       <div className="key-field">

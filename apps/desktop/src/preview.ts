@@ -208,6 +208,11 @@ function addError(node: Element, error: unknown) {
 
 // Document classes may select a code language, but cannot opt into app UI styles.
 DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
+  if (event.attrName === 'id') {
+    event.keepAttr = (node.nodeName === 'LI' && /^fn-[1-9]\d*$/.test(event.attrValue))
+      || (node.nodeName === 'A' && /^fnref-[1-9]\d*-[1-9]\d*$/.test(event.attrValue));
+    return;
+  }
   if (event.attrName === 'style') {
     // Documents may style themselves, but only through the property allowlist in document-css.ts;
     // a value that styles nothing safe is dropped instead of being passed through.
@@ -217,6 +222,8 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
     return;
   }
   if (event.attrName === 'class') {
+    if ((node.nodeName === 'SECTION' && event.attrValue === 'footnotes')
+      || (node.nodeName === 'A' && event.attrValue === 'footnote-backref')) return;
     // The renderer's own task checkboxes are the only inputs the toggle may bind to, and its
     // class is the only way to tell them apart from a checkbox written as raw HTML.
     if (node.nodeName === 'INPUT' && event.attrValue.split(/\s+/).includes('task-list-item-checkbox')) {
@@ -253,7 +260,7 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
       'dl', 'dt', 'dd', 'pre', 'code', 'img', 'a', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr',
       'th', 'td', 'input', 'x-equation', 'style',
     ],
-    ALLOWED_ATTR: ['align', 'alt', 'checked', 'class', 'colspan', 'href', 'open', 'rowspan', 'src', 'start', 'title', 'type', 'style'],
+    ALLOWED_ATTR: ['align', 'alt', 'checked', 'class', 'colspan', 'href', 'id', 'open', 'rowspan', 'src', 'start', 'title', 'type', 'style'],
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
   });
@@ -306,9 +313,36 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     table.replaceWith(wrapper);
     wrapper.append(table);
   }
+  // md4c also counts its table-cell scan as a reference. Number the actual emitted anchors so
+  // Live widgets and the full Reading document agree.
+  const occurrences = new Map<string, number>();
+  for (const anchor of fragment.querySelectorAll('sup > a[id][href]')) {
+    const href = anchor.getAttribute('href') ?? '';
+    if (!/^#fn-[1-9]\d*$/.test(href) || !/^fnref-[1-9]\d*-[1-9]\d*$/.test(anchor.id)
+      || !fragment.querySelector(`[id="${href.slice(1)}"]`)?.matches('.footnotes > ol > li')) continue;
+    const count = (occurrences.get(href) ?? 0) + 1;
+    occurrences.set(href, count);
+    anchor.id = `fnref-${href.slice(4)}-${count}`;
+  }
+  for (const anchor of fragment.querySelectorAll('.footnotes .footnote-backref')) anchor.remove();
   for (const anchor of fragment.querySelectorAll('a[href]')) {
-    const target = linkTarget(anchor.getAttribute('href'));
+    const href = anchor.getAttribute('href') ?? '';
     anchor.removeAttribute('href');
+    const local = /^#(?:fn-[1-9]\d*|fnref-[1-9]\d*-[1-9]\d*)$/.test(href) ? href.slice(1) : null;
+    const destination = local ? fragment.querySelector<HTMLElement>(`[id="${local}"]`) : null;
+    const reference = anchor.parentElement?.tagName === 'SUP' && /^fnref-/.test(anchor.id)
+      && destination?.matches('.footnotes > ol > li');
+    if (local && reference) {
+      anchor.setAttribute('data-footnote-target', local);
+      anchor.setAttribute('role', 'link');
+      anchor.setAttribute('tabindex', '0');
+      if (reference) {
+        anchor.parentElement!.classList.add('footnote-ref');
+        destination!.tabIndex = -1;
+      }
+      continue;
+    }
+    const target = linkTarget(href);
     if (!target) continue;
     anchor.setAttribute('data-href', target);
     anchor.setAttribute('role', 'link');

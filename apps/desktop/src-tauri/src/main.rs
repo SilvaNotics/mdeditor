@@ -659,18 +659,21 @@ fn restore_window(app: &AppHandle, config: &config::Config) {
         return;
     };
     if let Some(remembered) = session.get("window") {
+        let maximized = remembered
+            .get("maximized")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        // Older sessions stored the maximized screen size as the restore size. In that case use
+        // the configured normal size, rather than restoring to another screen-sized window.
+        let normal = remembered.get("normal").and_then(|value| value.as_bool()) == Some(true);
         let width = remembered.get("width").and_then(|value| value.as_f64());
         let height = remembered.get("height").and_then(|value| value.as_f64());
-        if let (Some(width), Some(height)) = (width, height) {
+        if let (Some(width), Some(height), true) = (width, height, !maximized || normal) {
             if (520.0..=16_384.0).contains(&width) && (400.0..=16_384.0).contains(&height) {
                 let _ = window.set_size(tauri::PhysicalSize::new(width as u32, height as u32));
             }
         }
-        if remembered
-            .get("maximized")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-        {
+        if maximized {
             let _ = window.maximize();
         }
     }
@@ -740,6 +743,12 @@ fn main() {
                     };
                     let _ = settings.SetAreDefaultContextMenusEnabled(false);
                 });
+            }
+            // Restore client dimensions after choosing the final frame. Removing decorations
+            // afterwards increases the client height and makes it grow on every restart.
+            #[cfg(not(target_os = "macos"))]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_decorations(false);
             }
             if let Ok(config) = app_config(app.handle()) {
                 restore_window(app.handle(), &config);

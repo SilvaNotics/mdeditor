@@ -149,6 +149,14 @@ test's Tauri mock.
   press replaced the widget while a scrollbar was being grabbed inside it, so wide code blocks and
   tables could not be scrolled horizontally, and a link inside the widget never received its click.
   A drag emits no `click`; a plain click still enters the source.
+- Live footnotes need both interactions: a body reference jumps to its endnote, while clicking the
+  endnote text enters its actual source definition for editing. Keep rendered table and HTML
+  references in the document's numbering context and preserve their clicks before editing widgets.
+  Parse footnote markers before ordinary links so adjacent references stay separate. Highlight
+  nodes must parse their inline children, or references and nested formatting disappear from the tree.
+  Prevent the native mouse press on a rendered footnote link from moving the contenteditable
+  selection: otherwise the link becomes source before release and never receives its click.
+  Verify with `Input.dispatchMouseEvent`; `element.click()` bypasses this failure entirely.
 - The tab strip is one row of shrinking tabs: `.tab { flex: 0 1 auto; min-width: 5.5rem; max-width:
   15rem }` with `overflow-x: auto` on `.tabs`, so the plus button and window controls never move. A
   preview tab is `.tab[data-preview="true"] .tab-name > span:first-of-type { font-style: italic }`,
@@ -163,7 +171,7 @@ test's Tauri mock.
   `apps/desktop/src/preview.ts`'s `buildPreview()` (DOMPurify with an allowlist and hooks). Change
   rendering there, not with string replacement in the UI.
 - `==highlight==` is not md4c syntax. `apps/desktop/src/markdown-structure.ts` parses it as a
-  `MarkSpan` for Live preview, and `buildPreview` turns the literal `==…==` into `<mark>` for both
+  `MarkSpan` with two `HighlightMark` delimiter children for shared format detection and toggling; keep those children when changing the parser. `buildPreview` turns the literal `==…==` into `<mark>` for both
   modes, skipping `code, pre, a, kbd, samp, var, script, style, x-equation`.
 - md4c percent-encodes backslashes in link and image destinations (`E:\a\b.png` becomes
   `E:%5Ca%5Cb.png`). The DOMPurify hook has to accept `%5C`/`%2F` as well as literal `\`/`/`;
@@ -171,6 +179,9 @@ test's Tauri mock.
   disappear.
 - Detect image formats from content signatures, never from the extension — screenshots are routinely
   saved as `.png` while holding JPEG bytes.
+- Export image resource keys must match pulldown-cmark's URL escaping after HTML attribute decoding;
+  raw Windows paths or Unicode names do not match the projected HTML and silently lose their images.
+  Verify an EPUB's actual image entries and chapter references, not just that the archive was written.
 - Relative images go through the capability handle; absolute paths and `https:` are read directly.
   On POSIX, open with `O_NONBLOCK` before the file-type check or a named pipe hangs the preview
   forever.
@@ -206,7 +217,7 @@ test's Tauri mock.
   or child (` `, `>`); a first `~`, `+` or `||` is dropped, because it would style the application's
   own siblings instead of the note. CSP already allows `style-src 'unsafe-inline'`, and the scope
   class lets the same rules serve Reading and Live widgets.
-- Known limitations, not bugs to fix: relative and anchor links do not navigate; tables and fenced
+- Known limitations, not bugs to fix: relative and anchor links other than footnotes do not navigate; tables and fenced
   code nested inside quotes or lists still render as source in Live preview.
 
 ## Files, folders and sessions
@@ -302,6 +313,11 @@ test's Tauri mock.
   resolves the path (`config.rs`) and restores the window before the page is shown.
 - `innerSize()` reports **physical** pixels and scales with DPR: on a 1.5 display a 1000×700 logical
   window saves as 1500×1050. Restore clamps to 520…16384 × 400…16384 and maximizes when recorded.
+- Session window dimensions describe the last **normal** window (`normal: true`), never the
+  maximized screen size. Preserve them while maximized; for a legacy maximized session without
+  that marker, restore the configured normal size before maximizing.
+- Set the non-macOS window's decorations before restoring its client size. Removing the native
+  frame afterwards enlarged the saved client height by 43 physical pixels on each Windows restart.
 - The `core:window:allow-inner-size` capability is required; without it `innerSize()` rejects and the
   whole save path is caught and dropped silently — the session file then never changes.
 - A file named on the command line (or dropped, or opened through the OS) skips the remembered

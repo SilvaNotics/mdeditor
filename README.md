@@ -11,7 +11,7 @@ share them.
 
 - **Three views:** Live preview formats Markdown as you write, Source shows the markup, and Reading
   displays the rendered document.
-- **Markdown tools:** tables, task lists, heading folds, syntax highlighting, math, diagrams,
+- **Markdown tools:** tables, task lists, clickable footnotes, heading folds, syntax highlighting, math, diagrams,
   `==highlight==`, and filtered HTML and document styles.
 - **Files and folders:** tabs, a file tree, an outline, drag and drop, and create, rename, move, and
   delete operations. Notes remain ordinary Markdown files.
@@ -61,9 +61,10 @@ lets you change the delay or use manual saving.
 
 Open **Settings** with **Ctrl/⌘+,**. Choose a theme under **Appearance**, or adjust code and
 line-number fonts independently from the document font. The formatting toolbar and context menu
-show active formats; clicking an active format removes it.
+show active formats, including `==highlight==`; clicking an active format removes it.
 
-Use **File → Import** or **File → Export** to convert documents. EPUB import stays on your machine.
+Use **File → Import** or **File → Export** to convert documents. EPUB import stays on your machine;
+**Settings → Import** explains the optional Pandoc converter and links to its installation guide.
 PDF and Word import upload the selected file to MinerU after you enable the service in settings.
 
 For a sample of tables, math, diagrams, and formatting, open [examples/preview.md](examples/preview.md).

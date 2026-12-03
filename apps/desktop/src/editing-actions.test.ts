@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { editItems, formatState, inlineCommands, insertTable } from './editing-actions';
 import { editorState } from './editor';
 
-it.each(['bold', 'italic', 'strikethrough'] as const)('cancels empty %s marks when invoked twice before typing', (kind) => {
+it.each(['bold', 'italic', 'strikethrough', 'highlight'] as const)('cancels empty %s marks when invoked twice before typing', (kind) => {
   let state = editorState('');
   const target = { get state() { return state; }, dispatch(transaction: { state: typeof state }) { state = transaction.state; } };
   inlineCommands[kind](target);
@@ -98,4 +98,43 @@ it('ticks the format of the current block and inserts a sized table', () => {
   expect(state.doc.line(1).text).toBe('- Title');
   insertTable(2, 2)(fakeView);
   expect(state.doc.toString()).toMatch(/\|\s+\|\s+\|\n\| --- \| --- \|\n\|\s+\|\s+\|/);
+});
+
+it.each([
+  ['==LaTeX==', 0, 9, 'LaTeX'],
+  ['==LaTeX==', 2, 7, 'LaTeX'],
+  ['==LaTeX==', 3, 6, 'LaTeX'],
+  ['==LaTeX==', 4, 4, 'LaTeX'],
+  ['==La\nTeX==', 4, 7, 'La\nTeX'],
+  ['*==LaTeX==*', 0, 11, '*LaTeX*'],
+  ['==**LaTeX**==', 4, 9, '**LaTeX**'],
+] as const)('recognizes highlight in %s at %i..%i and removes only its marks', (text, from, to, expected) => {
+  let state = editorState(text).update({ selection: EditorSelection.range(from, to) }).state;
+  const selected = state.sliceDoc(state.selection.main.from, state.selection.main.to);
+  expect(formatState(state).highlight).toBe(true);
+  inlineCommands.highlight({ get state() { return state; }, dispatch(transaction) { state = transaction.state; } });
+  expect(state.doc.toString()).toBe(expected);
+  expect(formatState(state).highlight).toBe(false);
+  expect(state.sliceDoc(state.selection.main.from, state.selection.main.to)).toBe(selected.replaceAll('==', ''));
+});
+
+it.each([
+  ['`==plain==`', 4, 7],
+  ['\\==plain==', 4, 7],
+  ['==marked== plain', 2, 16],
+  ['==marked==', 0, 0],
+  ['==marked==', 10, 10],
+])('does not report highlight for literal, mixed or outside text in %s', (text, from, to) => {
+  expect(formatState(editorState(text).update({ selection: EditorSelection.range(from, to) }).state).highlight).toBe(false);
+});
+
+it('adds and removes highlight through the shared edit command', () => {
+  let state = editorState('example').update({ selection: EditorSelection.range(0, 7) }).state;
+  const view = { get state() { return state; }, dispatch(transaction: { state: typeof state }) { state = transaction.state; } } as unknown as EditorView;
+  const command = editItems.flat().find((item) => item.label === 'highlight')!.command;
+  command(view);
+  expect(state.doc.toString()).toBe('==example==');
+  expect(formatState(state).highlight).toBe(true);
+  command(view);
+  expect(state.doc.toString()).toBe('example');
 });

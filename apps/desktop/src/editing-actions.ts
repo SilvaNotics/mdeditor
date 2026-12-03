@@ -3,10 +3,10 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { keymap, type Command } from '@codemirror/view';
-import { Bold, Code2, FileCode2, Heading1, Heading2, Heading3, Italic, Link2, List, ListOrdered, ListTodo, Minus, Quote, Redo2, Search, Strikethrough, Undo2, type LucideIcon } from 'lucide-react';
+import { Bold, Code2, FileCode2, Heading1, Heading2, Heading3, Highlighter, Italic, Link2, List, ListOrdered, ListTodo, Minus, Quote, Redo2, Search, Strikethrough, Undo2, type LucideIcon } from 'lucide-react';
 import { translate, type Language, type Message } from './locale';
 
-const inlineNodes: Record<string, string> = { '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '`': 'InlineCode' };
+const inlineNodes: Record<string, string> = { '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '`': 'InlineCode', '==': 'MarkSpan' };
 
 /** One parsed span must contain the whole selection, including any selected delimiters. */
 function inlineSpan(state: EditorState, from: number, to: number, name: string) {
@@ -155,6 +155,7 @@ export const inlineCommands = {
   italic: wrap('*'),
   strikethrough: wrap('~~'),
   code: wrap('`'),
+  highlight: wrap('=='),
   link: wrap('[', '](https://)'),
 } as const;
 
@@ -178,6 +179,7 @@ export interface FormatState {
   italic: boolean;
   strikethrough: boolean;
   code: boolean;
+  highlight: boolean;
   link: boolean;
 }
 
@@ -200,6 +202,7 @@ export function formatState(state: EditorState): FormatState {
     italic: Boolean(inlineSpan(state, range.from, range.to, 'Emphasis')),
     strikethrough: Boolean(inlineSpan(state, range.from, range.to, 'Strikethrough')),
     code: Boolean(inlineSpan(state, range.from, range.to, 'InlineCode')),
+    highlight: Boolean(inlineSpan(state, range.from, range.to, 'MarkSpan')),
     link: /\[[^\]]*\]\([^)]*\)/.test(text.slice(offset, end))
       || (text.slice(Math.max(0, offset - 1), offset) === '[' && text.slice(end, end + 2) === ']('),
   };
@@ -236,6 +239,7 @@ export const editItems: EditItem[][] = [
   [{ label: 'undo', command: undo, shortcut: 'Mod-z', icon: Undo2 }, { label: 'redo', command: redo, shortcut: 'Mod-Shift-z', icon: Redo2 },
     { label: 'findReplace', command: openSearchPanel, shortcut: 'Mod-f', icon: Search }],
   [{ label: 'bold', command: inlineCommands.bold, shortcut: 'Mod-b', icon: Bold }, { label: 'italic', command: inlineCommands.italic, shortcut: 'Mod-i', icon: Italic },
+    { label: 'highlight', command: inlineCommands.highlight, icon: Highlighter },
     { label: 'strikethrough', command: inlineCommands.strikethrough, icon: Strikethrough }, { label: 'inlineCode', command: inlineCommands.code, icon: Code2 },
     { label: 'link', command: inlineCommands.link, shortcut: 'Mod-k', icon: Link2 }],
   [1, 2, 3].map((level) => ({ label: 'heading', level, command: headingCommands[level as 1 | 2 | 3],

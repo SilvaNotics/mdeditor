@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { defaultEditorPreferences } from './preferences';
 
 const mounted = vi.hoisted(() => ({ root: undefined as Root | undefined }));
+const geometry = vi.hoisted(() => ({ width: 1200, height: 800, maximized: false }));
 vi.mock('react-dom/client', async (original) => {
   const client = await original<typeof import('react-dom/client')>();
   return { ...client, createRoot: (...args: Parameters<typeof client.createRoot>) => {
@@ -18,7 +19,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true, C
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({
   show: async () => {}, setDecorations: async () => {},
-  isMaximized: async () => false, innerSize: async () => ({ width: 1200, height: 800 }),
+  isMaximized: async () => geometry.maximized, innerSize: async () => ({ width: geometry.width, height: geometry.height }),
   onResized: async () => () => {}, onCloseRequested: async () => () => {},
 }) }));
 
@@ -51,6 +52,7 @@ async function shortcut(key: string) {
 }
 
 beforeEach(() => {
+  Object.assign(geometry, { width: 1200, height: 800, maximized: false });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.resetModules();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -70,6 +72,45 @@ beforeEach(() => {
     if (command === 'open_document') return { file, text: '- [ ] task' };
     if (command === 'render_markdown') return `<ul><li class="task-list-item"><input class="task-list-item-checkbox" type="checkbox" disabled${(args as { text: string }).text.includes('[x]') ? ' checked' : ''}> task</li></ul>`;
   });
+});
+
+test('saves the normal window size while maximized instead of replacing it with screen dimensions', async () => {
+  await start();
+  await until(() => vi.mocked(invoke).mock.calls.some(([command]) => command === 'save_session'));
+  Object.assign(geometry, { width: 2560, height: 1440, maximized: true });
+  await shortcut('o');
+  await until(() => vi.mocked(invoke).mock.calls.some(([command, args]) => command === 'save_session' && JSON.parse((args as { state: string }).state).window.maximized));
+  const saved = vi.mocked(invoke).mock.calls.filter(([command]) => command === 'save_session').at(-1)!;
+  expect(JSON.parse((saved[1] as { state: string }).state).window).toMatchObject({ width: 1200, height: 800, maximized: true });
+});
+
+test('keeps the remembered normal size when the application starts maximized', async () => {
+  Object.assign(geometry, { width: 2560, height: 1440, maximized: true });
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_session') return JSON.stringify({ version: 1, tabs: [], window: { width: 1000, height: 700, maximized: true, normal: true } });
+    return original(command, args);
+  });
+  await start();
+  await until(() => vi.mocked(invoke).mock.calls.some(([command]) => command === 'save_session'));
+  const saved = vi.mocked(invoke).mock.calls.filter(([command]) => command === 'save_session').at(-1)!;
+  expect(JSON.parse((saved[1] as { state: string }).state).window).toMatchObject({ width: 1000, height: 700, maximized: true });
+});
+
+test('keeps a footnote reference mounted on mouse press so its click can jump instead of editing', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_settings') return settings(false, 'live');
+    return original(command, args);
+  });
+  await start();
+  await act(async () => { view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: 'Opening[^a]\n\n[^a]: Note\n\nEnd' } }); });
+  await until(() => !!document.querySelector('a[data-footnote-target="fn-1"]'));
+  const anchor = document.querySelector('a[data-footnote-target="fn-1"]')!;
+  const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => { anchor.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(true);
+  expect(anchor.isConnected).toBe(true);
 });
 afterEach(async () => {
   await act(async () => { mounted.root?.unmount(); });

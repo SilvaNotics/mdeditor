@@ -13,6 +13,39 @@ const diagrams: RenderDiagrams = async (sources) => sources.map((source) => {
 
 const signal = () => new AbortController().signal;
 
+test('keeps native footnote numbering and forward links without repeated return arrows', async () => {
+  const result = await buildPreview(
+    '<p>Text<sup><a href="#fn-1" id="fnref-1-1">1</a></sup> again<sup><a href="#fn-1" id="fnref-1-2">1</a></sup>.</p>' +
+    '<section class="footnotes"><ol><li id="fn-1">A <em>note</em>.' +
+    '<a href="#fnref-1-1" class="footnote-backref">↩</a> <a href="#fnref-1-2" class="footnote-backref">↩</a></li></ol></section>',
+    null, signal(), diagrams,
+  );
+  expect(result.querySelector('.footnotes li')?.id).toBe('fn-1');
+  expect(result.querySelector('.footnotes em')?.textContent).toBe('note');
+  expect([...result.querySelectorAll('a')].map((a) => [a.id, a.dataset.footnoteTarget])).toEqual([
+    ['fnref-1-1', 'fn-1'], ['fnref-1-2', 'fn-1'],
+  ]);
+  expect(result.querySelector('a[href], a[data-href]')).toBeNull();
+  expect(result.querySelectorAll('a[role="link"][tabindex="0"]')).toHaveLength(2);
+  expect(result.querySelectorAll('.footnote-ref')).toHaveLength(2);
+  expect(result.querySelector('#fn-1')?.getAttribute('tabindex')).toBe('-1');
+});
+
+test('keeps arbitrary document IDs and unresolved anchors out of footnote navigation', async () => {
+  const result = await buildPreview('<p id="root">Body</p><input id="fn-1"><a href="#fn-1">fake</a><a href="#missing">missing</a>', null, signal(), diagrams);
+  expect(result.querySelector('[id], [data-footnote-target], [href]')).toBeNull();
+});
+
+test('normalizes table footnote reference IDs and removes return arrows', async () => {
+  // md4c scans table cells twice, so its first emitted reference has occurrence 2.
+  const result = await buildPreview('<table><tr><td><sup><a href="#fn-1" id="fnref-1-2">1</a></sup></td></tr></table>' +
+    '<section class="footnotes"><ol><li id="fn-1">Note' +
+    '<a class="footnote-backref" href="#fnref-1-1">↩</a><a class="footnote-backref" href="#fnref-1-2">↩</a></li></ol></section>',
+    null, signal(), diagrams);
+  expect(result.querySelector('td a')?.id).toBe('fnref-1-1');
+  expect(result.querySelectorAll('.footnote-backref')).toHaveLength(0);
+});
+
 test('renders math and isolates Pele SVG as an image', async () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   const result = await buildPreview(

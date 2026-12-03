@@ -12,10 +12,8 @@
 .settings-sidebar nav { display: grid; gap: .25rem; overflow: auto; }
 .settings-sidebar nav button { display: flex; align-items: center; gap: .65rem; width: 100%; border: 0; background: transparent; padding: .65rem .7rem; text-align: start; color: var(--muted); font-size: .79rem; }
 .settings-sidebar nav button[aria-current] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--background)); font-weight: 650; }
-.settings-sidebar-footer { margin-top: auto; padding: 1.4rem .6rem .4rem; color: var(--muted); font-size: .68rem; }
 .settings-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .settings-header { display: flex; flex: none; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.65rem 1.85rem 1.35rem; border-bottom: 1px solid var(--border); }
-.settings-header p { font-size: .74rem; color: var(--muted); margin: 0 0 .45rem; }
 .settings-header h3 { margin: 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -.025em; }
 .settings-close { margin: -.5rem -.6rem 0 0; }
 .settings-content { min-width: 0; border: 0; margin: 0; min-height: 0; flex: 1; display: block; padding: 1.35rem 1.85rem; overflow-y: auto; overscroll-behavior: contain; }
@@ -65,7 +63,8 @@
 .settings-empty { color: var(--muted); text-align: center; padding: 3rem 0; }
 .theme-errors { padding: .8rem .8rem .8rem 1.8rem; border-radius: .5rem; color: var(--error); background: var(--error-background); font-size: .76rem; overflow-wrap: anywhere; }
 .import-settings { border: 0; padding: 0; }
-.import-settings h3 { display: none; }
+.import-settings h3, .epub-settings h3 { display: flex; align-items: center; gap: .5rem; margin: 0; font-size: .85rem; }
+.epub-settings { margin-top: 1.75rem; padding-top: 1.3rem; border-top: 1px solid var(--border); }
 .import-settings .setting-check { display: flex; align-items: center; gap: .6rem; font-size: .8rem; margin-top: 1.2rem; }
 .key-field { display: flex; align-items: center; min-width: 0; border: 1px solid var(--border); border-radius: .4rem; background: var(--background); }
 .key-field input { min-width: 0; width: 100%; padding: .5rem; border: 0; font: inherit; color: var(--text); background: transparent; }
@@ -83,7 +82,6 @@
   .settings-brand-icon { display: none; }
   .settings-sidebar nav button { gap: .4rem; padding: .6rem .4rem; font-size: .72rem; }
   .settings-header { padding: 1.25rem 1rem 1rem; }
-  .settings-header p { font-size: .66rem; }
   .settings-header h3 { font-size: 1.12rem; }
   .settings-content { padding: 1rem; }
   .setting-row { grid-template-columns: minmax(0, 1fr) auto; gap: .7rem; }
