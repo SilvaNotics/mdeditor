@@ -5,6 +5,7 @@ import { Compartment, EditorSelection, EditorState, type StateCommand } from '@c
 import { keymap, type Command } from '@codemirror/view';
 import { Bold, Code2, FileCode2, Heading1, Heading2, Heading3, Highlighter, Italic, Link2, List, ListOrdered, ListTodo, Minus, Quote, Redo2, Search, Strikethrough, Undo2, type LucideIcon } from 'lucide-react';
 import { translate, type Language, type Message } from './locale';
+import { createSearchPanel } from './search-panel';
 
 const inlineNodes: Record<string, string> = { '**': 'StrongEmphasis', '*': 'Emphasis', '~~': 'Strikethrough', '`': 'InlineCode', '==': 'MarkSpan' };
 
@@ -250,7 +251,7 @@ export const editItems: EditItem[][] = [
     { label: 'divider', command: dividerCommand, icon: Minus }],
 ];
 
-export const editingTools = [search(), keymap.of([
+export const editingTools = [search({ createPanel: createSearchPanel }), keymap.of([
   ...editItems[1]!.flatMap(({ shortcut, command }) => shortcut ? [{ key: shortcut, run: command, preventDefault: true }] : []),
   ...searchKeymap,
 ])];
@@ -259,7 +260,7 @@ export const editorLanguage = new Compartment();
 export function editorPhrases(language: Language) {
   const pairs = {
     Find: 'find', Replace: 'replace', replace: 'replace', 'replace all': 'replaceAll', next: 'next', previous: 'previous',
-    all: 'all', 'match case': 'matchCase', regexp: 'regexp', 'by word': 'wholeWord', close: 'close',
+    all: 'all', 'select matches': 'selectAll', 'match case': 'matchCase', regexp: 'regexp', 'by word': 'wholeWord', close: 'close',
   } as const;
   return EditorState.phrases.of(Object.fromEntries(Object.entries(pairs).map(([original, key]) => [original, translate(language, key)])));
 }

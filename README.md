@@ -13,6 +13,8 @@ when you need to share them.
   displays the rendered document.
 - **Markdown tools:** tables, task lists, clickable footnotes, heading folds, syntax highlighting, math, diagrams,
   `==highlight==`, and filtered HTML and document styles.
+- **Find and replace:** a theme-aware panel with case, whole-word and regular-expression matching,
+  keyboard navigation, and undoable replacements.
 - **Files and folders:** tabs, a file tree, an outline, drag and drop, and create, rename, move, and
   delete operations. Notes remain ordinary Markdown files.
 - **Saving:** configurable autosave, external-change detection, and session restoration. Drafts and

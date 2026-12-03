@@ -330,9 +330,37 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 .command-list button { display: flex; align-items: center; gap: .45rem; border: 0; background: transparent; text-align: start; width: 100%; white-space: nowrap; }
 .command-list hr, .command-section + .command-section { border: 0; border-top: 1px solid var(--border); margin: .22rem 0 0; padding-top: .22rem; }
 .settings-trigger { display: flex; align-items: center; gap: .5rem; width: 100%; padding: .35rem; border: 0; background: transparent; text-align: start; color: var(--muted); }
-.cm-panels { color: var(--text); background: var(--background); }
-.cm-editor .cm-panel.cm-search { font: .78rem Inter, system-ui, sans-serif; padding: .35rem 1.7rem .35rem .5rem; }
-.cm-editor .cm-search input.cm-textfield, .cm-editor .cm-search button.cm-button { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: .28rem; }
+.cm-editor .cm-panels { color: var(--text); background: var(--surface); }
+.cm-editor .cm-panels-bottom { border-top: 1px solid var(--border); }
+.cm-editor .cm-panel.cm-search { position: relative; container-type: inline-size; padding: .75rem 3.25rem .75rem 1rem; font: .8rem Inter, system-ui, sans-serif; }
+.cm-search .search-layout { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .75rem; min-width: 0; }
+.cm-search .search-row { display: contents; }
+.cm-search .search-field { display: flex; align-items: center; gap: .5rem; min-width: 0; height: 2.25rem; padding: 0 .5rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--background); }
+.cm-search .search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }
+.cm-search .search-field > svg { width: 1rem; height: 1rem; color: var(--muted); }
+.cm-editor .cm-panel.cm-search input.search-input { flex: 1; min-width: 0; width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; color: var(--text); background: transparent; font: inherit; }
+.cm-search .search-input::placeholder { color: var(--muted); opacity: 1; }
+.cm-search .search-field:has([aria-invalid="true"]) { border-color: var(--error); }
+.cm-search .search-options { display: flex; align-items: center; gap: .25rem; flex: none; }
+.cm-search .search-actions { display: grid; grid-template-columns: 4.875rem minmax(5rem, 1fr); align-items: center; gap: .375rem; }
+/* Outrank CodeMirror's late-injected search styles, including its button margins and close placement. */
+.cm-editor .cm-panel.cm-search button.search-button { display: inline-flex; align-items: center; justify-content: center; gap: .25rem; height: 2.25rem; margin: 0; padding: 0 .65rem; border: 1px solid var(--border); border-radius: .4rem; color: var(--text); background: var(--background); font: inherit; line-height: 1; white-space: nowrap; }
+.cm-editor .cm-panel.cm-search button.search-button:hover:not(:disabled) { background: var(--hover); }
+.cm-search .search-button svg { width: 1rem; height: 1rem; }
+.cm-editor .cm-panel.cm-search button.search-option { height: 1.65rem; min-width: 1.8rem; padding: 0 .3rem; border-color: transparent; background: transparent; color: var(--muted); font: 500 .75rem var(--mono); }
+.cm-search button.search-option[name="word"] { text-decoration: underline; text-underline-offset: .2em; }
+.cm-editor .cm-panel.cm-search button.search-option[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.cm-search .search-navigation { display: flex; gap: .375rem; }
+.cm-editor .cm-panel.cm-search .search-navigation button.search-button { width: 2.25rem; padding: 0; border-color: transparent; background: transparent; }
+.cm-search .search-navigation .search-button svg { width: 1.125rem; height: 1.125rem; }
+.cm-editor .cm-panel.cm-search button.search-button.search-close { position: absolute; inset-block-start: .75rem; inset-inline-end: .65rem; width: 2rem; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+@container (max-width: 30rem) {
+  .cm-search .search-layout { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .cm-search .search-row { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .cm-search .search-field { flex: 1 1 17rem; }
+  .cm-search .search-actions { display: flex; flex-wrap: wrap; flex: 1 1 auto; }
+  .cm-search .search-actions > button { flex: 1 1 auto; }
+}
 .reading, .editor-host[data-mode="live"] .cm-scroller { font-family: var(--document-font, inherit); font-size: var(--document-size, 1rem); line-height: var(--document-line-height, 1.75); }
 .live-heading-1, .live-heading-2, .live-heading-3, .reading h1, .reading h2, .reading h3 { font-family: var(--heading-font, inherit); }
 .live-heading-1, .reading h1 { font-size: var(--heading-h1, 1.95em); }

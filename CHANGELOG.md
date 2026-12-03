@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4 — 2026-12-03
+
+- Redesign Find and Replace with aligned input rows, standard arrow navigation buttons, compact match
+  options, theme colors, and a layout that wraps in narrow panes. Preserve keyboard navigation,
+  replacement undo, and query synchronization; update searches immediately after typing or pasting.
+
 ## CLI update — 2026-12-03
 
 The CLI is compiled manually from source and is not included in desktop release packages.

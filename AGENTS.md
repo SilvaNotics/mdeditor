@@ -161,6 +161,10 @@ test's Tauri mock.
 - CodeMirror injects its base theme into the document *after* `style.css`, so a single-class rule
   such as `.cm-foldPlaceholder {}` loses to its defaults (the fold placeholder rendered as a white
   pill). Overrides need the extra class: `.cm-editor .cm-foldPlaceholder {}`.
+- Search panels have the same late-theme issue: override the `.cm-panels` container as well as its
+  children, and outrank `.cm-panel.cm-search button` and the close-button attribute rule. Measure
+  button margins and row alignment after injection; styling only the inputs leaves a white panel
+  and CodeMirror's default button spacing.
 - Source and code use `--code-font` / `--code-size`; body typography belongs to Live prose and Reading. Do not add a later `.cm-scroller` rule that reapplies `--document-size` to Source. Line numbers have their own font and size but keep Source's line height so their rows align. Live code blocks must retain code typography when their widget becomes editable source.
 - Inline format checks and commands must use the same parsed Markdown span. Counting asterisks missed a fully selected `**text**`, mistook code literals for bold, and nesting another pair at a caret inside bold corrupted the toggle. Read the span's actual delimiter nodes, remove those nodes, and map the existing selection through the changes; nested bold and italic remain independent. The toolbar and context menu must report the same state.
 - Widgets that render Markdown must move the caret on `click`, never on `mousedown`. Moving it on the

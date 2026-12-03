@@ -21,6 +21,18 @@ as more open, stop at a readable minimum, and then scroll inside the strip.
 - **Reading** displays the rendered document with tables, task lists, equations, and diagrams. Task checkboxes remain interactive. The
   [example document](../examples/preview.md) exercises the renderer offline.
 
+## Find and replace
+
+Press **Ctrl/⌘+F** in Live preview or Source to open the panel. Type a query, then use **Enter**
+and **Shift+Enter** (or the up/down arrow buttons) to move between matches. **Aa** toggles case sensitivity,
+`.*` enables regular expressions, and the underlined **ab** matches whole words. Hover over a
+control for its localized label; active options use the theme's accent color.
+
+Enter replacement text in the second row and choose **Replace** or **Replace all**. Enter in that
+field replaces the current match; **Ctrl/⌘+Z** in the editor undoes replacements. **Select all**
+selects all matches. Press **Esc** or the close button to return to writing. The panel follows the
+current theme and wraps its controls when the editor pane is narrow.
+
 ## Footnotes
 
 Footnotes use `[^label]` in the text and `[^label]: Note text` on a separate line. Live preview and
