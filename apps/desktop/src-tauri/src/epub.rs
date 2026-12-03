@@ -671,7 +671,8 @@ const EPUB_MARGINS: &str = "\n/* Added by MDEditor: readable page whitespace. */
 const EPUB_BODY_STYLE: &str = " style=\"margin: 2.2em 1.7em; line-height: 1.65;\"";
 
 /// Adds page whitespace to a freshly exported EPUB. The updated archive is written beside the book
-/// first so a failed rewrite never leaves the export truncated.
+/// first and then renamed over it: `rename` replaces the destination in one step on every platform,
+/// so a failed write or rename leaves the exported book untouched instead of deleting it first.
 pub fn add_margins(path: &Path) -> Result<(), String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
     let Some(updated) = widen_styles(&bytes)? else {
@@ -679,12 +680,7 @@ pub fn add_margins(path: &Path) -> Result<(), String> {
     };
     let temporary = path.with_extension("epub.tmp");
     std::fs::write(&temporary, updated).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
     let replaced = std::fs::rename(&temporary, path).map_err(|error| error.to_string());
-    #[cfg(windows)]
-    let replaced = std::fs::remove_file(path)
-        .map_err(|error| error.to_string())
-        .and_then(|_| std::fs::rename(&temporary, path).map_err(|error| error.to_string()));
     if replaced.is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
@@ -848,6 +844,42 @@ mod tests {
         assert_eq!(normalize("../x"), None);
         assert_eq!(normalize("a/../b"), Some("b".into()));
         assert_eq!(normalize("a/b"), Some("a/b".into()));
+    }
+
+    #[test]
+    fn replaces_an_existing_book_without_leaving_the_temporary_behind() {
+        let path = std::env::temp_dir().join(format!(
+            "mdeditor-epub-replace-{}-{}.epub",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::write(
+            &path,
+            epub(&[
+                ("mimetype", "application/epub+zip"),
+                ("EPUB/styles.css", "p { color: #000; }"),
+                ("EPUB/ch1.xhtml", "<html><body>One</body></html>"),
+            ]),
+        )
+        .unwrap();
+        // The export is rewritten once and then again: the second run is the one that replaces an
+        // existing book, which used to delete it before the rename on Windows.
+        add_margins(&path).unwrap();
+        add_margins(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let mut archive = ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut styles = String::new();
+        archive
+            .by_name("EPUB/styles.css")
+            .unwrap()
+            .read_to_string(&mut styles)
+            .unwrap();
+        assert!(styles.contains("@page { margin: 18mm; }"), "{styles}");
+        assert!(!path.with_extension("epub.tmp").exists());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

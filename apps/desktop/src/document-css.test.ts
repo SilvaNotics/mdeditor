@@ -11,6 +11,17 @@ test('scopes document selectors to the rendered body', () => {
   expect(sanitizeDocumentCss('.rendered p { color: red }')).toBe('.rendered p { color:red }');
 });
 
+test('a selector that starts at the rendered root cannot leave it sideways', () => {
+  // `.rendered` is the reading article and the live-preview widget. A sibling combinator would
+  // style the application around it (toolbar, editor lines, side panels), so it is refused.
+  expect(sanitizeDocumentCss('.rendered ~ * { opacity: 0 }')).toBe('');
+  expect(sanitizeDocumentCss('.rendered + .shell { opacity: 0 }')).toBe('');
+  expect(sanitizeDocumentCss('.rendered.foo ~ p { color: red }')).toBe('');
+  // Inside the root the same combinator is ordinary descendant matching and stays.
+  expect(sanitizeDocumentCss('.rendered p ~ q { color: red }')).toBe('.rendered p~q { color:red }');
+  expect(sanitizeDocumentCss('.rendered > p { color: red }')).toBe('.rendered>p { color:red }');
+});
+
 test('drops at-rules, properties and values that could leave the document', () => {
   const css = sanitizeDocumentCss(
     '@import url("https://example.com/a.css");' +

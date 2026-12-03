@@ -1,4 +1,4 @@
-import { generate, parse, type Atrule, type Block, type CssNode, type Declaration, type Rule } from 'css-tree';
+import { generate, parse, type Atrule, type Block, type CssNode, type Declaration, type Rule, type Selector } from 'css-tree';
 
 /**
  * A document may style its own rendered body, never the application around it. Selectors are
@@ -56,8 +56,24 @@ function declarationBlock(block: Block | null): string {
   return kept.length ? `{ ${kept.join('; ')} }` : '';
 }
 
-function scopeSelector(selector: string): string | null {
-  let value = selector.trim();
+// A selector that already starts at the rendered root may keep its own spelling, but only while it
+// stays inside the root: `.rendered ~ *` names the application's own siblings, so it is refused.
+function startsAtRenderedRoot(selector: Selector): boolean {
+  const first = selector.children.first;
+  return first?.type === 'ClassSelector' && first.name === 'rendered';
+}
+
+// Only the first combinator matters: once the selector has moved into the root, `p ~ q` still
+// selects inside it. A sibling or column combinator right after the root leaves it.
+function leavesRenderedRoot(selector: Selector): boolean {
+  for (const child of selector.children) {
+    if (child.type === 'Combinator') return child.name === '~' || child.name === '+' || child.name === '||';
+  }
+  return false;
+}
+
+function scopeSelector(selector: Selector): string | null {
+  let value = generate(selector).trim();
   // `body`, `html` and `:root` describe the page a note used to be rendered on; inside the app they
   // mean the rendered body itself, so they are replaced by the scope root rather than prefixed.
   while (/^(?::root|html|body)(?=$|[\s>+~.#:[,])/i.test(value)) {
@@ -65,7 +81,9 @@ function scopeSelector(selector: string): string | null {
   }
   if (!value) return DOCUMENT_ROOT;
   if (RELATIVE_SELECTOR.test(value)) return null;
-  if (/^\.rendered(?![-\w])/.test(value)) return value;
+  if (/^\.rendered(?![-\w])/.test(value) && startsAtRenderedRoot(selector)) {
+    return leavesRenderedRoot(selector) ? null : value;
+  }
   return `${DOCUMENT_ROOT} ${value}`;
 }
 
@@ -73,7 +91,7 @@ function ruleCss(rule: Rule): string {
   if (rule.prelude.type !== 'SelectorList') return '';
   const selectors: string[] = [];
   for (const selector of rule.prelude.children) {
-    const scoped = scopeSelector(generate(selector));
+    const scoped = scopeSelector(selector as Selector);
     if (scoped) selectors.push(scoped);
   }
   const body = declarationBlock(rule.block);

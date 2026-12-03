@@ -7,6 +7,9 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_FILE: u64 = 200 * 1024 * 1024;
 const MAX_TITLE: usize = 120;
+/// `validate_name` refuses a component over 255 bytes. The note adds `.md` and may add ` (999)`;
+/// the picture folder adds `-images` and may add `-999`, so the title itself stays within 240.
+const MAX_TITLE_BYTES: usize = 240;
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_INLINE_IMAGE_BYTES: usize = 24 * 1024 * 1024;
 
@@ -415,10 +418,29 @@ fn title_of(path: &Path) -> String {
         cleaned.to_owned()
     };
     let title: String = title.chars().take(MAX_TITLE).collect();
+    let title = truncate_title(&title);
     if is_reserved_device_name(&title) {
         return format!("{title}-import");
     }
     title
+}
+
+/// Cuts a title on a character boundary so the note and its picture folder stay valid names.
+/// Counting characters alone is not enough: a CJK title can be several times longer in bytes.
+fn truncate_title(title: &str) -> String {
+    if title.len() <= MAX_TITLE_BYTES {
+        return title.to_owned();
+    }
+    let mut end = MAX_TITLE_BYTES;
+    while !title.is_char_boundary(end) {
+        end -= 1;
+    }
+    let title = title[..end].trim_end();
+    if title.is_empty() {
+        "Imported note".to_owned()
+    } else {
+        title.to_owned()
+    }
 }
 
 /// Windows refuses to create a file or folder whose stem is a DOS device name, so an import called
@@ -551,6 +573,18 @@ mod tests {
         assert_eq!(base64(b"a"), "YQ==");
         assert_eq!(base64(b"ab"), "YWI=");
         assert_eq!(base64(b"abc"), "YWJj");
+    }
+
+    #[test]
+    fn keeps_a_long_imported_title_within_the_name_limit() {
+        // A CJK title is three bytes per character, so the old 120-character cap could exceed the
+        // 255-byte name limit and the finished import failed when the note was created.
+        let title = title_of(Path::new(&format!("{}.pdf", "长".repeat(120))));
+        assert!(title.len() <= MAX_TITLE_BYTES, "{} bytes", title.len());
+        assert_eq!(title, "长".repeat(80));
+        assert!(format!("{title}.md").len() <= 255);
+        assert!(format!("{title} (999).md").len() <= 255);
+        assert!(format!("{title}-images-999").len() <= 255);
     }
 
     #[test]

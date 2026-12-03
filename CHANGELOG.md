@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A note's stylesheet can no longer reach outside its rendered body.** A `<style>` selector that started at `.rendered` and then used `+` or `~` survived the scoper, so a document could style its siblings — for example `opacity: 0` on the editor content after a Live preview widget — instead of the note itself. Such a selector is now dropped; descendant and child selectors inside the body still work.
+- **A failed EPUB margin update no longer deletes the exported book.** The rewrite wrote `*.epub.tmp` and then removed the destination before renaming on Windows, so a reader holding the file (or a full disk) lost the export. It now replaces the book in a single rename on every platform.
+- **A long non-ASCII import title no longer fails at the last step.** Titles were capped at 120 characters, which for CJK can exceed the 255-byte file-name limit, so the note could not be created after MinerU had finished converting it. The title is now cut on a character boundary, leaving room for `.md`, ` (999)` and `-images`.
+
 ## v0.5.3 — 2026-12-03
 
 - **Choose the MinerU OCR language** in **Settings → Import**. The hint was hard-coded to Chinese; **Auto** (the new default) lets the model detect the document language, and Chinese, English, Japanese, Korean, Traditional Chinese, Latin, Arabic, Cyrillic and Devanagari can be sent explicitly.

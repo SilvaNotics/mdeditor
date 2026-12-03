@@ -183,8 +183,11 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
 - Document styles (a `<style>` block or a `style` attribute) go through
   `apps/desktop/src/document-css.ts`: selectors are scoped under `.rendered`, `body`/`html`/`:root`
   are stripped, only typographic and box properties survive, and `url(`, `image-set(`, `expression(`,
-  `javascript:`, `--*` and backslashes are refused; only `@media` is recursed. CSP already allows
-  `style-src 'unsafe-inline'`, and the scope class lets the same rules serve Reading and Live widgets.
+  `javascript:`, `--*` and backslashes are refused; only `@media` is recursed. A selector that
+  already starts at `.rendered` keeps its spelling only while its first combinator is a descendant
+  or child (` `, `>`); a first `~`, `+` or `||` is dropped, because it would style the application's
+  own siblings instead of the note. CSP already allows `style-src 'unsafe-inline'`, and the scope
+  class lets the same rules serve Reading and Live widgets.
 - Known limitations, not bugs to fix: relative and anchor links do not navigate; tables and fenced
   code nested inside quotes or lists still render as source in Live preview.
 
