@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real CLI through a POSIX pseudo terminal (stdlib only)."""
 import errno
+import faulthandler
 import fcntl
 import os
 import pty
@@ -263,4 +264,5 @@ def run(binary):
 
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(15, repeat=True)
     run(str(Path(sys.argv[1]).resolve()))
