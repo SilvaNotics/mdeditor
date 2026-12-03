@@ -35,7 +35,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 async function settle() {
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(40); await vi.dynamicImportSettled(); });
 }
 async function until(ready: () => boolean) {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -51,6 +51,7 @@ async function shortcut(key: string) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.resetModules();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -73,6 +74,8 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { mounted.root?.unmount(); });
   document.body.replaceChildren();
+  vi.clearAllTimers();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

@@ -97,6 +97,11 @@ To decide whether scrolling is correct, read numbers instead of screenshots:
   `document.scrollingElement.scrollHeight` equals the viewport height;
 - the file tree behaves the same through `.tree-scroll` (`flex:1; min-height:0; overflow:auto`).
 
+React app regression tests must isolate timers between mounts: unmounting the root does not stop a
+tab's standalone autosave timer. Use the test clock, wait for dynamic imports explicitly, and clear
+timers before restoring real time, or a slow CI runner lets a previous test write into the next
+test's Tauri mock.
+
 ## Tauri CSP and inline styles (the worst trap here)
 
 - Never put an inline `<style>` or `<script>` block in `apps/desktop/index.html`. The Tauri build
