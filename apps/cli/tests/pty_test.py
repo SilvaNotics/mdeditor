@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the real CLI through a POSIX pseudo terminal (stdlib only)."""
 import errno
-import faulthandler
 import fcntl
 import os
 import pty
@@ -143,7 +142,19 @@ def suspend_resume(binary, note):
         assert note.read_text() == "Saved original\n", note.read_bytes()
         assert terminal_settings(master) == original, "Resume/exit leaked terminal mode"
         os.write(master, b"exit\n")
-        _, status = os.waitpid(pid, 0)
+        # Keep draining the PTY while Bash exits; a full output queue can block it.
+        deadline = time.monotonic() + 8
+        while True:
+            exited, status = os.waitpid(pid, os.WNOHANG)
+            if exited:
+                break
+            assert time.monotonic() < deadline, f"Shell did not exit: {bytes(output)!r}"
+            if select.select([master], [], [], 0.05)[0]:
+                try:
+                    output.extend(os.read(master, 65536))
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
         assert os.waitstatus_to_exitcode(status) == 0
     finally:
         try:
@@ -264,5 +275,4 @@ def run(binary):
 
 
 if __name__ == "__main__":
-    faulthandler.dump_traceback_later(15, repeat=True)
     run(str(Path(sys.argv[1]).resolve()))
