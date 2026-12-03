@@ -37,7 +37,13 @@ if(MDEDITOR_CLI_TUI)
     if(NOT UNIX)
         message(FATAL_ERROR "MDEDITOR_CLI_TUI requires a POSIX terminal; use -DMDEDITOR_CLI_TUI=OFF on Windows")
     endif()
-    set(CURSES_NEED_WIDE TRUE)
+    # Apple's ncurses already supports wide characters under unsuffixed SDK names.
+    # FindCurses' wide-name search otherwise skips its curses.h header.
+    if(APPLE)
+        set(CURSES_NEED_WIDE FALSE)
+    else()
+        set(CURSES_NEED_WIDE TRUE)
+    endif()
     set(CURSES_NEED_NCURSES TRUE)
     find_package(Curses REQUIRED)
 
