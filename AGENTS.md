@@ -373,6 +373,8 @@ test's Tauri mock.
 
 ## Releases and hand-off
 
+- Write changelog entries and GitHub release notes in English, including when the conversation is
+  in Chinese.
 - **Do not `git push` and do not create tags without an explicit instruction.** Local commits are fine.
 - Bump all seven version fields: `CMakeLists.txt`, `apps/desktop/package.json`,
   `apps/desktop/package-lock.json` (two places), `apps/desktop/src-tauri/Cargo.toml`,

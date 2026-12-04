@@ -98,6 +98,14 @@ jobs:
       - name: Test native bridge
         working-directory: apps/desktop/src-tauri
         run: cargo test --release --features custom-protocol --locked
+      - name: Handle busy macOS disk image detach
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python3 scripts/test_hdiutil.py
+          mkdir -p "$RUNNER_TEMP/mdeditor-dmg-bin"
+          install -m 755 scripts/hdiutil.sh "$RUNNER_TEMP/mdeditor-dmg-bin/hdiutil"
+          echo "$RUNNER_TEMP/mdeditor-dmg-bin" >> "$GITHUB_PATH"
       - name: Build desktop and installer
         if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
         working-directory: apps/desktop
@@ -168,7 +176,13 @@ jobs:
           {
             echo "tag=$tag"
             echo "run_id=$run_id"
+            echo "commit=$commit"
           } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outputs.tag != ''
+        with:
+          ref: ${{ steps.source.outputs.commit }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.source.outputs.tag != ''
         with:
@@ -193,6 +207,12 @@ jobs:
               jq -e --arg name "${file##*/}" 'any(.assets[]; .name == $name)' <<< "$existing"
             done
           else
+            version="${RELEASE_TAG#v}"
+            awk -v version="$version" '
+              /^## / { if (found) exit; found = ($2 == version); next }
+              found { print }
+            ' CHANGELOG.md > release-notes.md
+            test -s release-notes.md
             gh release create "$RELEASE_TAG" "${files[@]}" --verify-tag \
-              --title "MDEditor $RELEASE_TAG" --generate-notes
+              --title "MDEditor $RELEASE_TAG" --notes-file release-notes.md
           fi

@@ -165,6 +165,10 @@ x86-64, Windows x86-64, macOS arm64, and macOS x86-64. Each native job tests the
 and Rust bridge. Pushes to `main` also build installers and portable archives, available as workflow
 artifacts. A manual run on `main` without `release_run_id` builds fresh packages as well.
 
+Release notes are written in English and extracted from the matching version in `CHANGELOG.md`.
+On macOS, CI uses `scripts/hdiutil.sh` to retry busy disk-image detach operations while Tauri
+vendors the older create-dmg helper. Other disk errors still fail the build.
+
 For a release, keep all version fields synchronized: the CMake project, desktop `package.json`,
 both package-lock entries, the desktop entry in `Cargo.toml` and `Cargo.lock`, and `tauri.conf.json`.
 Update [CHANGELOG.md](../CHANGELOG.md), commit, and create an annotated `vMAJOR.MINOR.PATCH` tag on
