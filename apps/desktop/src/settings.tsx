@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings, Type, X } from 'lucide-react';
+import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings, Settings2, Type, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { languages, supportedLanguage, useTranslation, type Message } from './locale';
 import { builtInThemes } from './themes';
@@ -18,7 +18,7 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
   const p = state.preferences.editor;
   const update = (change: Partial<EditorPreferences>) => { void state.updateEditor(change); };
   const categories = [
-    { id: 'general', title: 'generalSettings', description: 'generalDescription', icon: Settings },
+    { id: 'general', title: 'generalSettings', description: 'generalDescription', icon: Settings2 },
     { id: 'editor', title: 'editorSettings', description: 'editorDescription', icon: Type },
     { id: 'appearance', title: 'appearance', description: 'appearanceDescription', icon: Palette },
     { id: 'files', title: 'filesSettings', description: 'filesDescription', icon: FileText },

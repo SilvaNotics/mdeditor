@@ -56,6 +56,8 @@ them as rules, not suggestions.
   all configured flags, speeds and control characters.
 - Call ncurses `resizeterm()` only when `is_term_resized()` reports a dimension change. An
   unconditional call queues another `KEY_RESIZE`, causing an endless redraw loop that starves input.
+- CLI Visual replacement preserves line endings, including CRLF. Ex substitution replay must
+  include the initial `:`; otherwise `.` interprets the command text as Normal-mode editing keys.
 - **Windows exe**: the front end must already be built by WSL (`npm run build`); no Node is needed on
   Windows. Copy the tree to a local disk (a UNC working directory makes cargo crawl), then run from a
   `vcvars64.bat` shell: `cargo build --release --features custom-protocol` in
@@ -207,6 +209,8 @@ test's Tauri mock.
 - Export image resource keys must match pulldown-cmark's URL escaping after HTML attribute decoding;
   raw Windows paths or Unicode names do not match the projected HTML and silently lose their images.
   Verify an EPUB's actual image entries and chapter references, not just that the archive was written.
+- Collect export images with the same Markdown parser as the converter, including full, collapsed
+  and shortcut references. Converting raw HTML tables must skip code examples.
 - Relative images go through the capability handle; absolute paths and `https:` are read directly.
   On POSIX, open with `O_NONBLOCK` before the file-type check or a named pipe hangs the preview
   forever.
@@ -264,10 +268,16 @@ test's Tauri mock.
   plugin's Linux side uses a session D-Bus connection, which every desktop provides.
 - A file opened this way is a permanent tab: it must not be created as a preview tab, or the next
   single click in the sidebar silently replaces the note the user asked to open.
+- Merge pending startup files as one batch; repeated state updates based on the same captured tabs
+  discard all but the final file. A forwarded relative path uses the second process's working directory.
 
 ### The file tree and workspace operations
 
 - The root file list belongs to `main.tsx`'s `folder.entries`. After writing a document through import, re-read `list_workspace` into that state before bumping `refresh`: bumping alone remounts the tree with stale root entries, although expanded subfolders re-list themselves.
+- `Workspace::resolve` accepts existing entries only. For import name selection, resolve the parent
+  directory and inspect candidate names there; a missing candidate is available, not occupied.
+- Blank-tree click handling must ignore both rows and the inline name editor, or a click inside
+  its input cancels naming.
 
 - File creation, deletion, renaming and copying live in the C core (`src/files.c`), next to the
   document I/O: `mdeditor_create_directory`, `mdeditor_remove`, `mdeditor_rename`,
@@ -356,6 +366,8 @@ test's Tauri mock.
 - Folds are stored per file as heading line number plus the heading text; a fold is applied only
   when the line still holds that text and `sectionAt` finds a heading with a body, so an edited file
   does not fold the wrong section.
+- Restore the active session file by its path after skipping unavailable files; its original index
+  no longer addresses the same entry in the shortened list.
 
 ## Releases and hand-off
 

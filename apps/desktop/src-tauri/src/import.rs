@@ -187,13 +187,13 @@ fn unique_folder_name(workspace: &Workspace, folder_parts: &[String], title: &st
             })
             .collect::<String>()
     );
-    let exists = |name: &str| {
-        let mut parts = folder_parts.to_vec();
-        parts.push(name.to_owned());
-        workspace
-            .resolve(&parts)
-            .map(|path| path.exists())
-            .unwrap_or(true)
+    let directory = workspace.resolve(folder_parts);
+    let exists = |name: &str| match &directory {
+        Ok(directory) => match std::fs::symlink_metadata(directory.join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            _ => true,
+        },
+        Err(_) => true,
     };
     if !exists(&base) {
         return base;
@@ -463,13 +463,13 @@ fn is_reserved_device_name(name: &str) -> bool {
 
 fn unique_name(workspace: &Workspace, folder_parts: &[String], title: &str) -> String {
     let base = format!("{title}.md");
-    let exists = |name: &str| {
-        let mut parts = folder_parts.to_vec();
-        parts.push(name.to_owned());
-        workspace
-            .resolve(&parts)
-            .map(|path| path.exists())
-            .unwrap_or(true)
+    let directory = workspace.resolve(folder_parts);
+    let exists = |name: &str| match &directory {
+        Ok(directory) => match std::fs::symlink_metadata(directory.join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            _ => true,
+        },
+        Err(_) => true,
     };
     if !exists(&base) {
         return base;
@@ -504,6 +504,49 @@ fn read(path: &Path) -> Result<Vec<u8>, ImportError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imported_notes_use_the_first_available_name_without_replacing_files() {
+        let root =
+            std::env::temp_dir().join(format!("mdeditor-import-names-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+
+        let first = unique_name(&workspace, &[], "Book");
+        assert_eq!(first, "Book.md");
+        let path = workspace.create_file(&[], &first).unwrap();
+        std::fs::write(&path, "first import").unwrap();
+        let second = unique_name(&workspace, &[], "Book");
+        assert_eq!(second, "Book (2).md");
+        workspace.create_file(&[], &second).unwrap();
+        assert_eq!(unique_name(&workspace, &[], "Book"), "Book (3).md");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "first import");
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn imported_pictures_use_the_first_available_folder_name() {
+        let root =
+            std::env::temp_dir().join(format!("mdeditor-import-folders-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let workspace = Workspace::new(&root).unwrap();
+        workspace.create_folder(&[], "chapter").unwrap();
+        let parts = ["chapter".to_owned()];
+
+        let first = unique_folder_name(&workspace, &parts, "My Book");
+        assert_eq!(first, "My-Book-images");
+        workspace.create_folder(&parts, &first).unwrap();
+        let second = unique_folder_name(&workspace, &parts, "My Book");
+        assert_eq!(second, "My-Book-images-2");
+        std::fs::write(root.join("chapter").join(second), "existing file").unwrap();
+        assert_eq!(
+            unique_folder_name(&workspace, &parts, "My Book"),
+            "My-Book-images-3"
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     fn archive(name: &str) -> ArchiveImage {
         ArchiveImage {

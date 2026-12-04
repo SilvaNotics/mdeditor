@@ -152,6 +152,40 @@ test('replaces an untouched welcome tab with the remembered document', async () 
   expect([...document.querySelectorAll('.tab-name')].map((tab) => tab.textContent)).toEqual(['remembered']);
 });
 
+test('opens every pending startup file in its own permanent tab', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'take_pending_files') return [{ file, text: 'First document' }, remembered];
+    return original(command, args);
+  });
+
+  await start();
+
+  expect([...document.querySelectorAll('.tab-name')].map((tab) => tab.textContent)).toEqual(['tasks', 'remembered']);
+  expect(document.querySelector('.tab[data-preview="true"]')).toBeNull();
+  expect(view().state.doc.toString()).toBe('# Remembered');
+});
+
+test('restores the active file when an earlier session file is missing', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_session') return JSON.stringify({
+      version: 1, tabs: ['/notes/missing.md', file.path, remembered.file.path], active: 1,
+    });
+    if (command === 'open_path') {
+      const { path } = args as { path: string };
+      if (path === '/notes/missing.md') throw new Error('File no longer exists');
+      return path === file.path ? { file, text: 'Active document' } : remembered;
+    }
+    return original(command, args);
+  });
+
+  await start();
+
+  expect([...document.querySelectorAll('.tab-name')].map((tab) => tab.textContent)).toEqual(['tasks', 'remembered']);
+  expect(view().state.doc.toString()).toBe('Active document');
+});
+
 test('keeps an already opened document and its edits instead of restoring a duplicate', async () => {
   const loadingDocument = deferred<typeof remembered>();
   const original = vi.mocked(invoke).getMockImplementation()!;

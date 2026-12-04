@@ -750,15 +750,23 @@ function App({ settings }: { settings: SettingsState }) {
 
   // A document handed to the application — from a file association, a drag onto the executable,
   // or macOS "Open With" — replaces the welcome tab and stays permanently open.
-  function openDefault(opened: OpenedFile) {
+  function openDefault(opened: OpenedFile[]) {
     const only = tabs.length === 1 ? tabs[0] : undefined;
-    if (only && only.welcome && !only.file && !only.dirty) {
-      const tab = new Tab(redraw, opened, false, preferencesRef.current);
-      setTabs([tab]);
-      setActive(tab);
-      return;
+    const next = only && only.welcome && !only.file && !only.dirty ? [] : [...tabs];
+    let selected = active;
+    for (const file of opened) {
+      const existing = next.find((tab) => tab.file?.id === file.file.id);
+      if (existing) {
+        existing.preview = false;
+        selected = existing;
+      } else {
+        const tab = new Tab(redraw, file, false, preferencesRef.current);
+        next.push(tab);
+        selected = tab;
+      }
     }
-    openTab(opened, false);
+    setTabs(next);
+    setActive(selected);
   }
   const openDefaultRef = useRef(openDefault);
   openDefaultRef.current = openDefault;
@@ -810,7 +818,7 @@ function App({ settings }: { settings: SettingsState }) {
     const current = currentTabs.current;
     const kept = current.tabs.filter((tab) => !tab.welcome || tab.dirty);
     const next = [...kept, ...restored.filter((tab) => !kept.some((existing) => existing.file?.id === tab.file!.id))];
-    const selected = restored[Math.max(0, Math.min(remembered.active, restored.length - 1))]!;
+    const selected = restored.find((tab) => tab.file!.path === remembered.tabs[remembered.active]) ?? restored[0]!;
     setTabs(next);
     setActive(kept.includes(current.active) ? current.active
       : next.find((tab) => tab.file?.id === selected.file!.id)!);
@@ -857,7 +865,7 @@ function App({ settings }: { settings: SettingsState }) {
     let stop: (() => void) | undefined;
     let disposed = false;
     const registering = listen<OpenedFile>('open-file', (event) => {
-      openDefaultRef.current(event.payload);
+      openDefaultRef.current([event.payload]);
       // The event already carried this file, and the page will not read the queue again: drain it
       // so a later second launch does not keep queueing documents nothing takes.
       void invoke('take_pending_files').catch(() => {});
@@ -881,7 +889,7 @@ function App({ settings }: { settings: SettingsState }) {
       }
       const handed = startup ? [startup, ...pending] : pending;
       if (handed.length) {
-        for (const file of handed) openDefaultRef.current(file);
+        openDefaultRef.current(handed);
         if (remembered) applyLayout(remembered);
         return;
       }

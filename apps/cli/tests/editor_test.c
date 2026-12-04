@@ -346,7 +346,34 @@ static void repeated_search_operator_keeps_origin(void) {
     text(&b, "one two three twoone ");
     done(&b, &v);
 }
+static void visual_replace_preserves_newlines(void) {
+    CliBuffer b;
+    CliVim v;
+    init(&b, &v, "abc\ndef\n");
+    keys(&v, "Vjrx");
+    text(&b, "xxx\nxxx\n");
+    keys(&v, "u");
+    text(&b, "abc\ndef\n");
+    done(&b, &v);
+    init(&b, &v, "abc\r\ndef\r\n");
+    keys(&v, "vjrx");
+    text(&b, "xxx\r\nxef\r\n");
+    done(&b, &v);
+}
+static void substitution_repeat_keeps_command_context(void) {
+    CliBuffer b;
+    CliVim v;
+    init(&b, &v, "foo foo\nuntouched\n");
+    keys(&v, ":s#foo#X#\n.");
+    text(&b, "X X\nuntouched\n");
+    CHECK(v.mode == CLI_NORMAL);
+    keys(&v, "u");
+    text(&b, "X foo\nuntouched\n");
+    done(&b, &v);
+}
 int main(void) {
+    substitution_repeat_keeps_command_context();
+    visual_replace_preserves_newlines();
     repeated_search_operator_keeps_origin();
     failed_operator_find_is_inert();
     screen_operator();

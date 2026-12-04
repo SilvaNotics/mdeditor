@@ -122,6 +122,19 @@ test('renaming a file from its context menu calls the bridge with the new name',
   expect(api.invoke).toHaveBeenCalledWith('workspace_rename', { parts: ['a.md'], newName: 'b.md' });
 });
 
+test('clicking the inline name field keeps it open for editing', () => {
+  const host = mount(tree());
+  act(() => { host.querySelector<HTMLButtonElement>('button[title="New file"]')!.click(); });
+  const input = host.querySelector<HTMLInputElement>('.tree-editor input')!;
+  expect(input).toBeTruthy();
+
+  act(() => { input.click(); });
+
+  expect(input.isConnected).toBe(true);
+  expect(document.activeElement).toBe(input);
+  expect(api.invoke).not.toHaveBeenCalled();
+});
+
 test('the header button creates a file in the selected folder', async () => {
   const host = mount(tree());
   // Selecting the branch is what the header's new-file button acts on.

@@ -607,7 +607,7 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
       <div className="tree-scroll" ref={scroll} data-drop-parts="[]"
         onClick={(event) => {
           // Clicking past the last row drops the selection back to the workspace root.
-          if ((event.target as Element).closest('.tree-item')) return;
+          if ((event.target as Element).closest('.tree-item, .tree-editor')) return;
           setEditing(null);
           setSelection({ parts: [], directory: true });
         }}

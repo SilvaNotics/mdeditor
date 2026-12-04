@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.6 — 2026-12-04
+
+- Keep the gear for Settings and restore the two-control icon for its General category.
+- Keep inline file naming open when clicking its input. Open every pending startup file in a
+  permanent tab, and restore the intended active file when earlier session files are missing.
+- Resolve files forwarded to an already running instance from the launching process's working
+  directory, including relative paths from another folder.
+- Give imported notes and picture folders the first available name instead of immediately using
+  the fallback name and failing on a repeated import.
+- Include reference-style pictures in Word and EPUB exports. Use the converter's Markdown parser
+  for image destinations, and preserve HTML table examples inside code during export.
+- Preserve LF and CRLF line breaks when replacing a Visual selection in the CLI. Repeating an Ex
+  substitution keeps its command context instead of inserting parts of the command into the note.
+
 ## 0.6.5 — 2026-12-04
 
 - Align first-level Reading list text with paragraphs, keeping indentation for nested lists.

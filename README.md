@@ -61,8 +61,8 @@ Single-click a file in the sidebar to preview it; double-click or edit it to kee
 draft with **Ctrl/⌘+S**. Named files autosave after 750 ms by default, and **Settings → Files & saving**
 lets you change the delay or use manual saving.
 
-Open **Settings** with **Ctrl/⌘+,**. Choose a theme under **Appearance**, or adjust code and
-line-number fonts independently from the document font. The formatting toolbar and context menu
+Open **Settings** from the gear button or with **Ctrl/⌘+,**. Choose a theme under **Appearance**, or
+adjust code and line-number fonts independently from the document font. The formatting toolbar and context menu
 show active formats, including `==highlight==`; clicking an active format removes it.
 
 Use **File → Import** or **File → Export** to convert documents. EPUB import stays on your machine;

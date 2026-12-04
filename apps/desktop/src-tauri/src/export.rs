@@ -1,5 +1,6 @@
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
+use pulldown_cmark::{Event, Options, Parser, Tag};
 #[cfg(not(target_os = "windows"))]
 use rdocx::RenderOptions;
 use rdocx::{Document, HtmlImageResource};
@@ -200,136 +201,27 @@ fn markdown_image_source(source: &str) -> String {
     escaped.replace("&#x27;", "'").replace("&amp;", "&")
 }
 
-/// The destinations of Markdown images, in document order. The scanner ignores fenced blocks and
-/// inline code, where an `![…](…)` is an example rather than a picture, and accepts a destination
-/// with unescaped spaces unless a quoted title follows it.
+/// Use the same parser and options as rdocx so inline and reference images resolve to the
+/// destinations that its HTML projection will request, while examples inside code stay untouched.
 fn image_sources(markdown: &str) -> Vec<String> {
-    let masked = mask_code(markdown);
-    let bytes = masked.as_bytes();
-    let mut found = Vec::new();
-    let mut index = 0usize;
-    while index + 1 < bytes.len() {
-        if bytes[index] != b'!' || bytes[index + 1] != b'[' {
-            index += 1;
-            continue;
-        }
-        let Some(label_end) = masked[index + 2..].find("](").map(|at| index + 2 + at) else {
-            break;
-        };
-        if label_end + 2 >= bytes.len() {
-            break;
-        }
-        let mut start = label_end + 2;
-        while start < bytes.len() && bytes[start].is_ascii_whitespace() {
-            start += 1;
-        }
-        if start >= bytes.len() {
-            break;
-        }
-        let source = if bytes[start] == b'<' {
-            let Some(end) = masked[start + 1..].find('>').map(|at| start + 1 + at) else {
-                break;
-            };
-            markdown[start + 1..end].to_string()
-        } else {
-            let mut end = start;
-            let mut depth = 0usize;
-            while end < bytes.len() {
-                match bytes[end] {
-                    b'(' => depth += 1,
-                    b')' if depth == 0 => break,
-                    b')' => depth -= 1,
-                    b'\\' => {
-                        end += 1;
-                    }
-                    _ => {}
-                }
-                end += 1;
-            }
-            let raw = markdown[start..end].trim();
-            // A destination may be followed by a title: `![alt](path "title")`; spaces before the
-            // quote are the separator, not part of the path.
-            match raw.find(" \"") {
-                Some(at) => raw[..at].trim().to_string(),
-                None => raw.to_string(),
-            }
-        };
-        if !source.is_empty() {
-            found.push(source);
-        }
-        index = label_end + 2;
-    }
-    found
+    Parser::new_ext(
+        markdown,
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH,
+    )
+    .filter_map(|event| match event {
+        Event::Start(Tag::Image { dest_url, .. }) => Some(dest_url.into_string()),
+        _ => None,
+    })
+    .collect()
 }
 
-/// Replaces the contents of fenced code blocks and inline code spans with spaces, keeping byte
-/// offsets aligned with the original so destinations can still be sliced out of it.
+/// Masks parsed code spans and blocks, keeping byte offsets aligned with the original so actual
+/// HTML tables can still be sliced out of it.
 fn mask_code(markdown: &str) -> String {
-    let mut masked: Vec<u8> = markdown.as_bytes().to_vec();
-    let mut cursor = 0usize;
-    let mut fence: Option<(u8, usize)> = None;
-    for line in markdown.split_inclusive('\n') {
-        let start = cursor;
-        cursor += line.len();
-        let trimmed = line.trim_start();
-        let marker = trimmed.as_bytes().first().copied();
-        if let Some(byte) = marker.filter(|byte| *byte == b'`' || *byte == b'~') {
-            let run = trimmed
-                .bytes()
-                .take_while(|candidate| *candidate == byte)
-                .count();
-            if run >= 3 {
-                if fence.is_some_and(|(open, size)| open == byte && run >= size) {
-                    fence = None;
-                    masked[start..cursor].fill(b' ');
-                    continue;
-                }
-                if fence.is_none() {
-                    fence = Some((byte, run));
-                    masked[start..cursor].fill(b' ');
-                    continue;
-                }
-            }
-        }
-        if fence.is_some() {
-            masked[start..cursor].fill(b' ');
-        }
-    }
-    // Inline spans: a run of N backticks ends at the next run of exactly N backticks.
-    let mut index = 0usize;
-    while index < masked.len() {
-        if masked[index] != b'`' {
-            index += 1;
-            continue;
-        }
-        let run = masked[index..]
-            .iter()
-            .take_while(|byte| **byte == b'`')
-            .count();
-        let opener = index;
-        let mut search = index + run;
-        let mut close = None;
-        while search < masked.len() {
-            if masked[search] == b'`' {
-                let size = masked[search..]
-                    .iter()
-                    .take_while(|byte| **byte == b'`')
-                    .count();
-                if size == run {
-                    close = Some(search + size);
-                    break;
-                }
-                search += size;
-            } else {
-                search += 1;
-            }
-        }
-        match close {
-            Some(end) => {
-                masked[opener..end].fill(b' ');
-                index = end;
-            }
-            None => index += run,
+    let mut masked = markdown.as_bytes().to_vec();
+    for (event, range) in Parser::new(markdown).into_offset_iter() {
+        if matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_))) {
+            masked[range].fill(b' ');
         }
     }
     String::from_utf8_lossy(&masked).into_owned()
@@ -384,7 +276,7 @@ fn safe_stem(name: &str) -> String {
 /// `<table>` blocks. Convert just those blocks into pipe tables so Word and EPUB keep the content;
 /// the PDF path uses the browser, which handles the HTML natively.
 fn html_tables_to_markdown(markdown: &str) -> String {
-    let lower = markdown.to_ascii_lowercase();
+    let lower = mask_code(markdown).to_ascii_lowercase();
     let mut out = String::with_capacity(markdown.len());
     let mut cursor = 0;
     while let Some(start) = lower[cursor..].find("<table") {
@@ -513,12 +405,62 @@ mod tests {
     }
 
     #[test]
+    fn html_table_conversion_preserves_code_examples() {
+        let code = "```html\n<table><tr><td>fenced</td></tr></table>\n```\n\n\
+            `<table><tr><td>inline</td></tr></table>`\n";
+        let markdown = format!("{code}\n<table><tr><td>real table</td></tr></table>\n");
+        let converted = html_tables_to_markdown(&markdown);
+        assert!(converted.starts_with(code), "{converted}");
+        assert!(converted.contains("| real table |"));
+    }
+
+    #[test]
+    fn html_table_conversion_keeps_backticks_in_separate_paragraphs_literal() {
+        let markdown =
+            "First ` paragraph\n\n<table><tr><td>real</td></tr></table>\n\nLast ` paragraph";
+        let converted = html_tables_to_markdown(markdown);
+        assert!(converted.contains("| real |"), "{converted}");
+        assert!(converted.starts_with("First ` paragraph"));
+        assert!(converted.ends_with("Last ` paragraph"));
+    }
+
+    #[test]
+    fn html_table_conversion_preserves_indented_code() {
+        let markdown =
+            "    <table><tr><td>code</td></tr></table>\n\n<table><tr><td>real</td></tr></table>\n";
+        let converted = html_tables_to_markdown(markdown);
+        assert!(
+            converted.starts_with("    <table><tr><td>code</td></tr></table>\n"),
+            "{converted}"
+        );
+        assert!(converted.contains("| real |"));
+    }
+
+    #[test]
+    fn reads_reference_style_image_destinations() {
+        let markdown = "![full][picture]\n![picture][]\n![picture]\n\n\
+            [picture]: <images/figure.png> \"Figure\"\n\n\
+            ```markdown\n![picture]\n```\n";
+        assert_eq!(
+            image_sources(markdown),
+            [
+                "images/figure.png",
+                "images/figure.png",
+                "images/figure.png"
+            ]
+        );
+    }
+
+    #[test]
     fn reads_markdown_image_destinations() {
         assert_eq!(
             image_sources("![a](img/one.png) and ![b](<two words.png> \"title\")"),
             ["img/one.png", "two words.png"]
         );
-        assert_eq!(image_sources("![a](my pic.png)"), ["my pic.png"]);
+        // rdocx treats an unbracketed destination containing spaces as literal text.
+        assert!(image_sources("![a](my pic.png)").is_empty());
+        assert_eq!(image_sources("![a](<my pic.png>)"), ["my pic.png"]);
+        assert_eq!(image_sources(r"![a](E:\a\b.png)"), [r"E:\a\b.png"]);
         assert!(image_sources("`![a](img/no.png)`").is_empty());
         assert!(image_sources("```\n![a](img/no.png)\n```\n![b](yes.png)")
             .contains(&"yes.png".to_owned()));
@@ -683,14 +625,19 @@ mod tests {
         let png = include_bytes!("../icons/32x32.png");
         let image = dir.join("图片 & 'sample.png");
         std::fs::write(&image, png).unwrap();
-        for (index, source) in [
-            "图片 & 'sample.png".to_owned(),
-            image.to_string_lossy().into_owned(),
+        for (index, (source, reference)) in [
+            ("图片 & 'sample.png".to_owned(), false),
+            (image.to_string_lossy().into_owned(), false),
+            ("图片 & 'sample.png".to_owned(), true),
         ]
         .iter()
         .enumerate()
         {
-            let markdown = format!("# Images\n\n![Figure](<{source}>)\n");
+            let markdown = if *reference {
+                format!("# Images\n\n![Figure][picture]\n\n[picture]: <{source}>\n")
+            } else {
+                format!("# Images\n\n![Figure](<{source}>)\n")
+            };
             let (images, remote, missing) = collect_images(&markdown, Some(&dir));
             assert_eq!((images.len(), remote, missing), (1, 0, 0), "{source}");
             let resources = images

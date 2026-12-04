@@ -77,11 +77,20 @@ pub fn read(path: &Path) -> Result<String, String> {
     output.into_string(status)
 }
 
-/// The file the application was launched to open, if the command line names one.
-pub fn argument_path(arguments: &[String]) -> Option<PathBuf> {
+/// Resolve a forwarded launch relative to its own working directory, then let the C core select
+/// the existing document argument. The initial launch already runs in the correct directory.
+pub fn argument_path(arguments: &[String], cwd: Option<&Path>) -> Option<PathBuf> {
     let arguments: Vec<CString> = arguments
         .iter()
-        .map(|argument| CString::new(argument.as_str()).ok())
+        .enumerate()
+        .map(|(index, argument)| {
+            if index > 0 && !argument.starts_with('-') {
+                if let Some(directory) = cwd {
+                    return file_path(&directory.join(argument)).ok();
+                }
+            }
+            CString::new(argument.as_str()).ok()
+        })
         .collect::<Option<_>>()?;
     let pointers: Vec<*const c_char> = arguments.iter().map(|argument| argument.as_ptr()).collect();
     // Windows allows paths of 32767 UTF-16 units, which can exceed 32 KiB once encoded as UTF-8.
@@ -182,9 +191,9 @@ mod tests {
 
     #[test]
     fn finds_no_argument_in_a_bare_command_line() {
-        assert_eq!(super::argument_path(&["mdeditor".into()]), None);
+        assert_eq!(super::argument_path(&["mdeditor".into()], None), None);
         assert_eq!(
-            super::argument_path(&["mdeditor".into(), "--debug".into()]),
+            super::argument_path(&["mdeditor".into(), "--debug".into()], None),
             None
         );
     }
@@ -193,9 +202,22 @@ mod tests {
     fn finds_an_existing_file_argument() {
         let name = "mdeditor-argument-test.md";
         std::fs::write(name, "# title\n").unwrap();
-        let found = super::argument_path(&["mdeditor".into(), "--debug".into(), name.into()]);
+        let found = super::argument_path(&["mdeditor".into(), "--debug".into(), name.into()], None);
         std::fs::remove_file(name).unwrap();
         assert_eq!(found, Some(std::path::PathBuf::from(name)));
+    }
+
+    #[test]
+    fn resolves_a_second_launch_from_its_working_directory() {
+        let directory =
+            std::env::temp_dir().join(format!("mdeditor-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("另一篇笔记.md");
+        std::fs::write(&path, "# Other working directory\n").unwrap();
+        let arguments = ["mdeditor".into(), "--debug".into(), "另一篇笔记.md".into()];
+        let found = super::argument_path(&arguments, Some(&directory));
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(found, Some(path));
     }
 
     #[test]

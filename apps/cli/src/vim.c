@@ -1086,8 +1086,13 @@ void cli_vim_key(CliVim *v, uint32_t k) {
             size_t len = 0;
             size_t q = v->cursor;
             while (q < end) {
-                append(&s, &len, (char *)utf, (size_t)n);
-                q = next(v, q);
+                size_t after = next(v, q);
+                bool newline = v->buffer->data[q] == '\n' ||
+                               (v->buffer->data[q] == '\r' && q + 1 < end &&
+                                v->buffer->data[q + 1] == '\n');
+                append(&s, &len, newline ? v->buffer->data + q : (char *)utf,
+                       newline ? after - q : (size_t)n);
+                q = after;
             }
             replace(v, v->cursor, end, s, len);
             free(s);
@@ -1215,8 +1220,10 @@ void cli_vim_key(CliVim *v, uint32_t k) {
         v->command_len = 0;
         v->search_backward = k == '?';
         v->command_ready = false;
-        if (k == ':')
+        if (k == ':') {
             reset(v);
+            record_key(v, k);
+        }
         return;
     }
     if (k == 'u' || k == 18) {
