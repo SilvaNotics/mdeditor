@@ -68,10 +68,10 @@ test('keeps a base64 picture embedded by a folder-less import', async () => {
     .toBe('data:image/png;base64,iVBORw0KGgo=');
 });
 
-test('keeps failed content readable and limits preview image requests to relative raster files', async () => {
+test('keeps failed content readable and limits local preview requests to raster paths', async () => {
   const load = vi.fn().mockRejectedValue(new Error('missing'));
   const result = await buildPreview(
-    '<img src="https://example.com/a.png" alt="Remote"><img src="../hidden.png" alt="Outside">' +
+    '<img src="https://example.com/a.png" alt="Remote"><img src="ftp://example.com/a.png" alt="Outside">' +
     '<img src="child/a%20b.png" alt="Local"><img src="a.svg" alt="SVG">' +
     '<x-equation>\\invalidCommand</x-equation><pre><code class="language-mermaid">invalid</code></pre>' +
     '<script>alert(1)</script><a href="javascript:alert(1)">Unsafe</a>',
@@ -84,6 +84,30 @@ test('keeps failed content readable and limits preview image requests to relativ
   for (const text of ['Outside', 'Local', 'SVG', '\\invalidCommand', 'invalid']) {
     expect(result.textContent).toContain(text);
   }
+});
+
+test('loads parent-relative images with encoded Chinese, spaces and parentheses', async () => {
+  const load = vi.fn().mockResolvedValue(new Uint8Array([0xff, 0xd8, 0xff]).buffer);
+  const path = '../attachments/闭区间 连续函数(性质)/01.jpg';
+  const result = await buildPreview(
+    `<p><img src="${encodeURI(path)}" alt="最值的定义"></p>`, load, signal(), diagrams,
+  );
+  expect(load.mock.calls).toEqual([[path]]);
+  expect(result.querySelector('img')?.getAttribute('alt')).toBe('最值的定义');
+  expect(result.querySelector('.image-placeholder')).toBeNull();
+});
+
+test.each([
+  ['../attachments/图%231.png', '../attachments/图#1.png'],
+  ['../attachments/图%3F1.png', '../attachments/图?1.png'],
+  ['../attachments/100%.png', '../attachments/100%.png'],
+  ['../attachments/图%2520.png', '../attachments/图%20.png'],
+  ['/Users/me/Pictures/图%201.PNG', '/Users/me/Pictures/图 1.PNG'],
+])('loads the local image filename %s without treating it as a URL suffix', async (source, path) => {
+  const load = vi.fn().mockResolvedValue(new Uint8Array([0xff, 0xd8, 0xff]).buffer);
+  const result = await buildPreview(`<img src="${source}" alt="Picture">`, load, signal(), diagrams);
+  expect(load.mock.calls).toEqual([[path]]);
+  expect(result.querySelector('img')).not.toBeNull();
 });
 
 test('loads images by absolute path and by https URL', async () => {
@@ -246,7 +270,7 @@ test('routes document images through the bounded loader even when markup supplie
     '<pre><code class="language-mermaid">flowchart LR\n A --> B</code></pre>',
     load, signal(), diagrams,
   );
-  expect(load.mock.calls).toEqual([['photo.png']]);
+  expect(load.mock.calls).toEqual([['photo.png'], ['../other.png']]);
   expect([...result.querySelectorAll('img')].map((image) => image.getAttribute('src')))
     .toContain('https://example.com/remote.png');
   expect(result.querySelector('img.preview-diagram')?.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);

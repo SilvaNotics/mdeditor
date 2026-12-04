@@ -6,8 +6,8 @@ const EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// Reads a raster image referenced by a document.
 ///
-/// Relative paths stay inside the document directory. Notes written elsewhere often point at
-/// absolute paths ("E:\Pictures\plot.png" or "/home/me/plot.png"), so those are read directly;
+/// Relative paths are resolved from the document directory, including explicit parent segments.
+/// Notes also point at absolute paths ("E:\Pictures\plot.png" or "/home/me/plot.png"), which are read directly;
 /// the file still has to be a regular raster file within the size limit, and network shares and
 /// Windows device namespaces are refused because opening them can block or leave the machine.
 /// The bytes, not the file name, decide which format it is.
@@ -39,12 +39,28 @@ fn extension(path: &Path) -> Result<String, String> {
 fn read_inside(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
     if relative.contains(['\\', ':'])
         || relative.split('/').any(|part| {
-            part.is_empty() || part == ".." || (part != "." && part.ends_with(['.', ' ']))
+            part.is_empty() || (part != "." && part != ".." && part.ends_with(['.', ' ']))
         })
     {
-        return Err("Expected an image path inside the document directory".into());
+        return Err("Unsupported relative image path".into());
     }
     extension(Path::new(relative))?;
+    let mut directory = directory.try_clone().map_err(|e| e.to_string())?;
+    let parts: Vec<_> = relative.split('/').collect();
+    let parent_end = parts
+        .iter()
+        .rposition(|part| *part == "..")
+        .map_or(0, |i| i + 1);
+    for part in &parts[..parent_end] {
+        // Only an explicit `..` grants access to a parent. Keep normal components behind the
+        // capability handle so a symlink cannot silently redirect a local image outside it.
+        directory = if *part == ".." {
+            directory.open_parent_dir(cap_std::ambient_authority())
+        } else {
+            directory.open_dir(part)
+        }
+        .map_err(|e| e.to_string())?;
+    }
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -53,7 +69,7 @@ fn read_inside(directory: &Dir, relative: &str) -> Result<Vec<u8>, String> {
         options.custom_flags(libc::O_NONBLOCK);
     }
     let file = directory
-        .open_with(relative, &options)
+        .open_with(parts[parent_end..].join("/"), &options)
         .map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file() {
@@ -119,14 +135,52 @@ fn detected_format(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use cap_std::ambient_authority;
-    use std::{fs, os::unix::fs::symlink};
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
 
     #[test]
-    fn restricts_relative_images_to_the_selected_directory() {
+    fn reads_parent_relative_images_from_the_document_directory() {
+        let root =
+            std::env::temp_dir().join(format!("mdeditor-parent-image-{}", std::process::id()));
+        let docs = root.join("notes/chapter");
+        let attachments = root.join("notes/attachments/闭区间 连续函数(性质)");
+        fs::create_dir_all(docs.join("child")).unwrap();
+        fs::create_dir_all(&attachments).unwrap();
+        let jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF";
+        fs::write(attachments.join("01.jpg"), jpeg).unwrap();
+        let dir = Dir::open_ambient_dir(&docs, ambient_authority()).unwrap();
+        for path in [
+            "../attachments/闭区间 连续函数(性质)/01.jpg",
+            "child/../../attachments/闭区间 连续函数(性质)/01.jpg",
+            "../../notes/attachments/闭区间 连续函数(性质)/01.jpg",
+        ] {
+            assert_eq!(read(&dir, path).unwrap(), jpeg, "failed {path}");
+        }
+        for name in ["图 #1.JPG", "100%.png", "café.png", "cafe\u{301}.png"] {
+            fs::write(attachments.join(name), jpeg).unwrap();
+            let relative = format!("../attachments/闭区间 连续函数(性质)/{name}");
+            assert_eq!(read(&dir, &relative).unwrap(), jpeg, "failed {relative}");
+        }
+        for path in [
+            "../missing.jpg",
+            "../attachments/",
+            "//server/image.jpg",
+            "C:plot.jpg",
+        ] {
+            assert!(read(&dir, path).is_err(), "accepted {path}");
+        }
+        drop(dir);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn refuses_implicit_symlink_escapes_and_non_images() {
         let root = std::env::temp_dir().join(format!("mdeditor-image-test-{}", std::process::id()));
         let docs = root.join("docs");
         fs::create_dir_all(docs.join("images")).unwrap();
@@ -135,10 +189,11 @@ mod tests {
         fs::write(root.join("outside.png"), png).unwrap();
         fs::write(docs.join("invalid.png"), b"invalid").unwrap();
         symlink("../outside.png", docs.join("escape.png")).unwrap();
+        symlink("../images/内.png", docs.join("images/alias.png")).unwrap();
         let dir = Dir::open_ambient_dir(&docs, ambient_authority()).unwrap();
         assert_eq!(read(&dir, "./images/内.png").unwrap(), png);
+        assert_eq!(read(&dir, "images/alias.png").unwrap(), png);
         for path in [
-            "../outside.png",
             "escape.png",
             "https://example.com/a.png",
             "invalid.png",
@@ -162,6 +217,7 @@ mod tests {
         fs::write(root.join("screenshot.png"), jpeg).unwrap();
         let dir = Dir::open_ambient_dir(&root, ambient_authority()).unwrap();
         assert_eq!(read(&dir, "screenshot.png").unwrap(), jpeg);
+        drop(dir);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -185,10 +241,12 @@ mod tests {
         ] {
             assert!(read(&dir, path).is_err(), "accepted {path}");
         }
+        drop(dir);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
+    #[cfg(unix)]
     fn refuses_a_named_pipe_instead_of_waiting_inside_open() {
         let pipe =
             std::env::temp_dir().join(format!("mdeditor-pipe-test-{}.png", std::process::id()));

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.7 — 2026-12-04
+
+- Keep Reading list markers and task checkboxes inside the document, matching preview indentation.
+- Resolve parent-relative image paths such as `../attachments/figure.jpg` from the note's directory
+  in previews and exports, including folders with Chinese names.
+- Preserve literal percent signs and filename characters such as `#` in local image paths.
+
 ## 0.6.6 — 2026-12-04
 
 - Keep the gear for Settings and restore the two-control icon for its General category.

@@ -128,7 +128,7 @@ type LoadImage = (path: string) => Promise<ArrayBuffer>;
 type ImageSource = { kind: 'local'; path: string; mime: string } | { kind: 'remote'; url: string };
 
 function mimeOf(value: string) {
-  const extension = (value.split(/[?#]/)[0] ?? '').match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
+  const extension = value.match(/\.([a-z]+)$/i)?.[1]?.toLowerCase();
   return extension ? imageMime[extension] ?? null : null;
 }
 
@@ -143,11 +143,13 @@ function imageSource(source: string): ImageSource | null {
     return raw.length <= 12 * 1024 * 1024 ? { kind: 'remote', url: raw } : null;
   }
   if (/^https:\/\//i.test(raw)) {
-    return mimeOf(raw) ? { kind: 'remote', url: raw } : null;
+    return mimeOf(raw.split(/[?#]/)[0] ?? '') ? { kind: 'remote', url: raw } : null;
   }
   let decoded: string;
   try {
-    decoded = decodeURIComponent(raw);
+    // md4c leaves literal percent signs alone. Preserve those while decoding valid URL escapes
+    // exactly once, so both `100%.png` and an encoded literal `%20` filename keep their spelling.
+    decoded = decodeURIComponent(raw.replace(/%(?![\da-f]{2})/gi, '%25'));
   } catch {
     return null;
   }
@@ -156,7 +158,7 @@ function imageSource(source: string): ImageSource | null {
   if (!mime) return null;
   const absolute = path.startsWith('/') || /^[a-z]:\//i.test(path);
   if (!absolute) {
-    if (path.includes(':') || path.split('/').some((part) => !part || part === '..')) return null;
+    if (path.includes(':') || path.split('/').some((part) => !part)) return null;
   } else if (path.startsWith('//')) {
     // Network shares are refused by the backend as well.
     return null;

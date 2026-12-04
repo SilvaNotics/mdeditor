@@ -625,10 +625,14 @@ mod tests {
         let png = include_bytes!("../icons/32x32.png");
         let image = dir.join("图片 & 'sample.png");
         std::fs::write(&image, png).unwrap();
+        let directory = dir.join("chapter");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::copy(&image, directory.join("图片 & 'sample.png")).unwrap();
         for (index, (source, reference)) in [
             ("图片 & 'sample.png".to_owned(), false),
             (image.to_string_lossy().into_owned(), false),
             ("图片 & 'sample.png".to_owned(), true),
+            ("../chapter/图片 & 'sample.png".to_owned(), false),
         ]
         .iter()
         .enumerate()
@@ -638,7 +642,7 @@ mod tests {
             } else {
                 format!("# Images\n\n![Figure](<{source}>)\n")
             };
-            let (images, remote, missing) = collect_images(&markdown, Some(&dir));
+            let (images, remote, missing) = collect_images(&markdown, Some(&directory));
             assert_eq!((images.len(), remote, missing), (1, 0, 0), "{source}");
             let resources = images
                 .iter()

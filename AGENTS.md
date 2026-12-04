@@ -211,7 +211,9 @@ test's Tauri mock.
   Verify an EPUB's actual image entries and chapter references, not just that the archive was written.
 - Collect export images with the same Markdown parser as the converter, including full, collapsed
   and shortcut references. Converting raw HTML tables must skip code examples.
-- Relative images go through the capability handle; absolute paths and `https:` are read directly.
+- Relative images go through the capability handle, resolving explicit `..` segments with
+  `open_parent_dir` so sibling attachment folders work. Normal components still refuse symlink
+  escapes. Absolute paths and `https:` are read directly.
   On POSIX, open with `O_NONBLOCK` before the file-type check or a named pipe hangs the preview
   forever.
 - Task checkbox indexes must come from the syntax tree (`apps/desktop/src/tasks.ts`), never from

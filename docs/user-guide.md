@@ -180,7 +180,8 @@ links, images, and horizontal rules.
 ## Images and links
 
 When a document is saved to disk, the preview resolves relative PNG, JPEG, GIF, and WebP images up to
-16 MiB each inside the document's directory. Absolute paths and `https://` URLs are displayed too;
+16 MiB each from the document's directory, including parent-relative paths such as
+`../attachments/figure.jpg`. Absolute paths and `https://` URLs are displayed too;
 remote images are loaded by the preview and never by the rest of the app. The format is read from the
 file contents, so a screenshot saved with the wrong extension still shows. Each Reading preview
 requests at most 64 local images and keeps up to 32 MiB of local image data; markup above 16 MiB is
