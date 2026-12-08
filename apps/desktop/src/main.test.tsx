@@ -238,3 +238,64 @@ test.each([false, true])('closing with autosave=%s saves edits made during the p
   expect(closed).toBe(true);
   expect(document.querySelector('.tab-name')?.textContent).toBe('Untitled');
 });
+
+test('adds an enabled third-party transform to the file menu and applies its result as one undoable edit', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'plugin_manage') return { configured: true, errors: [], plugins: [{ enabled: true, manifest: {
+      id: 'org.example.transform', name: 'Test fixture', version: '1.0.0', actions: [{ id: 'apply', kind: 'transform', title: 'Fixture transform' }],
+    } }] };
+    if (command === 'plugin_open') return 0;
+    if (command === 'plugin_execute') return { text: 'Changed by plugin' };
+    return original(command, args);
+  });
+  await start();
+  await act(async () => { view().dispatch({ changes: { from: 0, insert: 'Original' } }); });
+  const byText = (text: string) => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim() === text);
+  const file = document.querySelector<HTMLElement>('.file-menu summary');
+  expect(file).toBeTruthy();
+  await act(async () => { file!.click(); });
+  await until(() => !!byText('Fixture transform'));
+  await act(async () => { byText('Fixture transform')!.click(); });
+  await until(() => !!byText('Run plugin'));
+  await act(async () => { byText('Run plugin')!.click(); });
+  await until(() => !!byText('Apply changes'));
+  expect(view().state.doc.toString()).toBe('Original');
+  await act(async () => { byText('Apply changes')!.click(); });
+  expect(view().state.doc.toString()).toBe('Changed by plugin');
+  const { undo } = await import('@codemirror/commands');
+  await act(async () => { undo(view()); });
+  expect(view().state.doc.toString()).toBe('Original');
+});
+
+test('renders localized plugin option groups and keeps ungrouped options accessible', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_settings') return { ...settings(), language: 'zh' };
+    if (command === 'plugin_manage') return { errors: [], plugins: [{ enabled: true, manifest: {
+      id: 'org.example.groups', name: 'Fixture', version: '0.1.0', actions: [{
+        id: 'apply', kind: 'transform', title: 'Grouped fixture',
+        optionGroups: [{ label: 'Page', labels: { zh: '页面' }, fields: ['layout'] }],
+        options: [
+          { id: 'layout', label: 'Layout', labels: { zh: '版式' }, type: 'choice', default: 'one',
+            choices: [{ value: 'one', label: 'Single column', labels: { zh: '单栏' } }] },
+          { id: 'ungrouped', label: 'Other option', type: 'string' },
+        ],
+      }],
+    } }] };
+    if (command === 'plugin_open') return 0;
+    return original(command, args);
+  });
+  await start();
+  await act(async () => { view().dispatch({ changes: { from: 0, insert: 'Original' } }); });
+  await act(async () => { document.querySelector<HTMLElement>('.file-menu summary')!.click(); });
+  const action = () => [...document.querySelectorAll('button')].find((button) => button.textContent === 'Grouped fixture');
+  await until(() => !!action());
+  await act(async () => { action()!.click(); });
+  await until(() => !!document.querySelector('.plugin-options select'));
+  const options = document.querySelector('.plugin-options')!;
+  expect(options.querySelector('fieldset legend')?.textContent).toBe('页面');
+  expect(options.querySelector('fieldset label > span')?.textContent).toBe('版式');
+  expect(options.querySelector('fieldset option')?.textContent).toBe('单栏');
+  expect(options.querySelector('input')?.labels?.[0]?.textContent).toBe('Other option');
+});

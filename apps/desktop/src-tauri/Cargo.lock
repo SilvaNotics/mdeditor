@@ -2645,7 +2645,7 @@ checksum = "4facc753ae494aeb6e3c22f839b158aebd4f9270f55cd3c79906c45476c47ab4"
 
 [[package]]
 name = "mdeditor-desktop"
-version = "0.6.7"
+version = "0.7.0"
 dependencies = [
  "cap-std",
  "cmake",
@@ -2659,12 +2659,14 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.2",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-dialog",
  "tauri-plugin-drag",
  "tauri-plugin-single-instance",
+ "tempfile",
  "webview2-com",
  "windows-core 0.62.2",
  "zip",

@@ -214,9 +214,9 @@ Untitled draft names follow the interface language, including after editing. Tab
 
 Themes include Daylight, Midnight, Paper, Evergreen, Catppuccin Latte and Mocha, Nord, Tokyo Night, Gruvbox Light and Dark, plus Follow system. Each supplies 31 roles for surfaces, text, Markdown, code syntax, and diagram series. The palette previews let you compare themes before choosing one.
 
-Settings are shared across folders in `~/.mdeditor/settings.json`; editor preferences live under its `editor` object. Custom themes live in `~/.mdeditor/themes/`. A user-created `.mdeditor-portable` marker switches both paths to `.mdeditor/` beside the executable or app bundle.
+Settings are shared across folders in `~/.mdeditor/settings.json`; editor preferences live under its `editor` object. Custom themes live in `~/.mdeditor/themes/`. The `.mdeditor-portable` marker included in portable archives switches both paths to `.mdeditor/` beside the executable or app bundle.
 
-Expand **Appearance → Custom themes** to find the directory. Put a native JSON theme directly in it, then select **Reload themes**. See [the theme authoring guide](themes.md), [JSON Schema](../themes/schema.json), and [example theme](../themes/blue-hour.json) for the version, inheritance, metadata, accepted color tokens, and validation rules. Older native JSON files without a version field are interpreted as v1. Obsidian CSS theme folders are no longer read; selecting one from an old settings file returns to Follow system and shows an explanation.
+Expand **Appearance → Custom themes** to find the directory. Put a native JSON theme directly in it, then select **Reload themes**. See [the theme authoring guide](themes.md), [JSON Schema](../apps/desktop/themes/schema.json), and [example theme](../apps/desktop/themes/blue-hour.json) for the version, inheritance, metadata, accepted color tokens, and validation rules. Older native JSON files without a version field are interpreted as v1. Obsidian CSS theme folders are no longer read; selecting one from an old settings file returns to Follow system and shows an explanation.
 
 ## Terminal editor
 
@@ -312,3 +312,9 @@ or 80 in a pipe), and `--color auto|always|never` controls ANSI color. Wide code
 unwrapped. Control characters in the document are displayed as text, so they cannot inject terminal
 commands. `cat` deliberately writes the original bytes unchanged. Native Windows builds provide
 `cat` and HTML `render`; interactive and terminal rendering commands are available through WSL.
+
+### Document plugins
+
+Open **Settings → Plugins**, install a local ZIP and enable it. The editor downloads a private
+runtime and required dependencies on first use. Enabled plugins appear in **File** or **File → Export**. See the [plugin guide](plugins.md) for desktop and
+CLI usage and the developer protocol.

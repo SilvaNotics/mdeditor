@@ -18,7 +18,13 @@ else()
 endif()
 option(MDEDITOR_CLI_TUI "Build the POSIX terminal editor and renderer" ${cli_tui_default})
 
-add_executable(mdeditor src/main.c)
+add_executable(mdeditor src/main.c src/plugin.c)
+target_include_directories(mdeditor PRIVATE include)
+set(plugin_host "${CMAKE_CURRENT_SOURCE_DIR}/../../support/plugins/host.py")
+set_property(SOURCE src/plugin.c APPEND PROPERTY OBJECT_DEPENDS "${plugin_host}")
+add_custom_command(TARGET mdeditor POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${plugin_host}" "$<TARGET_FILE_DIR:mdeditor>/mdeditor-plugin-host.py" VERBATIM)
+install(FILES "${plugin_host}" DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME mdeditor-plugin-host.py)
 target_link_libraries(mdeditor PRIVATE mdeditor_core)
 target_compile_features(mdeditor PRIVATE c_std_17)
 set_target_properties(mdeditor PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON

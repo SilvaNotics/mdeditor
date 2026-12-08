@@ -5,7 +5,7 @@ editor for Linux, macOS, and WSL. Keep notes in ordinary files and folders, edit
 when you need to share them.
 
 [Download](https://github.com/SilvaNotics/mdeditor/releases) · [User guide](docs/user-guide.md) ·
-[Custom themes](docs/themes.md) · [Build from source](docs/development.md) · [Changelog](CHANGELOG.md)
+[Custom themes](docs/themes.md) · [Plugins](docs/plugins.md) · [Build from source](docs/development.md) · [Changelog](CHANGELOG.md)
 
 ## What it does
 
@@ -48,9 +48,10 @@ Choose an installer or portable archive from [GitHub Releases](https://github.co
   archive and run `mdeditor-desktop`. GTK 3 and WebKitGTK 4.1 are required. Linux packages are built
   on Ubuntu 24.04.
 
-Keep the portable archive's `licenses/` directory with the application. Settings normally live in
-`~/.mdeditor/`. To keep them beside the executable or macOS app bundle, create an empty
-`.mdeditor-portable` file there and ensure the directory is writable.
+Keep the portable archive's `licenses/` directory and `.mdeditor-portable` marker with the
+application. A portable copy creates `.mdeditor/` beside the executable or macOS app bundle on
+first launch; extract it to a writable folder. Installed copies normally use `~/.mdeditor/`.
+Remove the marker to use home-directory settings instead; existing data is not moved.
 
 ## Start writing
 
@@ -92,9 +93,10 @@ See [CLI usage and Vim keys](docs/user-guide.md#terminal-editor) and
 | Path | Contents |
 | --- | --- |
 | [User guide](docs/user-guide.md) | Tabs, files, shortcuts, saving, Markdown, import/export, and settings |
+| [Plugin guide](docs/plugins.md) | Local document plugins for the desktop and CLI |
 | [Theme guide](docs/themes.md) | Native JSON theme rules, color roles, and palette credits |
 | [Development guide](docs/development.md) | Architecture, dependencies, checks, packaging, and GitHub builds |
-| [themes/](themes/) | JSON Schema and an example custom theme |
+| [apps/desktop/themes/](apps/desktop/themes/) | JSON Schema and an example custom theme |
 | `src/`, `include/` | C rendering and file I/O library |
 | `apps/cli/` | Pure C Vim terminal editor, terminal renderer, and local CMake build |
 | `apps/desktop/` | React interface and Tauri native bridge |

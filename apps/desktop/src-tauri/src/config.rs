@@ -114,21 +114,20 @@ impl EditorPreferences {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(default)]
 struct Settings {
     theme: String,
-    #[serde(default = "default_language")]
     language: String,
     /// The MinerU token used by PDF and Word import. Stored in plain text because this application
     /// has no keychain integration; it is only ever sent by the Rust side.
-    #[serde(default, rename = "mineruKey")]
+    #[serde(rename = "mineruKey")]
     mineru_key: String,
-    #[serde(default, rename = "mineruEnabled")]
+    #[serde(rename = "mineruEnabled")]
     mineru_enabled: bool,
     /// OCR language hint for MinerU (`auto`, `ch`, `en`, `japan`, …). `auto` lets the model
     /// decide; the settings page exposes the usual choices.
-    #[serde(default = "default_mineru_language", rename = "mineruLanguage")]
+    #[serde(rename = "mineruLanguage")]
     mineru_language: String,
-    #[serde(default)]
     editor: EditorPreferences,
 }
 
@@ -199,6 +198,10 @@ impl Config {
 
     pub fn portable(path: PathBuf) -> Self {
         Self(path)
+    }
+
+    pub fn plugins(&self) -> PathBuf {
+        self.0.join("plugins")
     }
 
     fn session_path(&self) -> PathBuf {
@@ -498,6 +501,37 @@ mod tests {
         assert_eq!(saved.editor.font_size, 22);
         assert_eq!(saved.mineru_key, "preserved");
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn loads_and_saves_settings_without_a_theme() {
+        let base = tempfile::tempdir().unwrap();
+        let config = Config::portable(base.path().to_path_buf());
+        let settings = base.path().join("settings.json");
+        fs::write(&settings, r#"{"language":"zh"}"#).unwrap();
+
+        let loaded = config.themes().unwrap();
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert_eq!(loaded.theme, "system");
+        assert_eq!(loaded.language, "zh");
+        assert_eq!(
+            loaded.editor.font_size,
+            EditorPreferences::default().font_size
+        );
+        assert_eq!(
+            fs::read_to_string(&settings).unwrap(),
+            r#"{"language":"zh"}"#
+        );
+
+        config.select("system", "zh", "", false, "auto").unwrap();
+        let saved = config.themes().unwrap();
+        assert!(saved.errors.is_empty());
+        assert_eq!(saved.theme, "system");
+        assert_eq!(saved.language, "zh");
+
+        fs::write(&settings, r#"{"language": "zh"#).unwrap();
+        assert_eq!(config.themes().unwrap().errors.len(), 1);
+        assert!(config.select("system", "zh", "", false, "auto").is_err());
     }
 
     #[test]

@@ -10,7 +10,8 @@
 | `apps/cli/src/`, `apps/cli/include/` | Pure C Vim editor, terminal layout, and command-line client; built by `apps/cli/CMakeLists.txt` |
 | `apps/desktop/src-tauri/` | Rust/Tauri: native windows, dialogs, document and workspace state, imports, exports, and the C bridge |
 | `apps/desktop/src/` | React and CodeMirror: editing, Markdown syntax, sanitized previews, settings, and themes |
-| `themes/` | Native theme JSON Schema and example palette |
+| `apps/desktop/themes/` | Native theme JSON Schema and example palette |
+| `support/plugins/` | Shared optional Python plugin host, manifest schema, and contract tests |
 | `examples/` | A Markdown document for exercising the editor |
 | `tests/` | C/CLI tests and an optional benchmark |
 | `scripts/` | Packaging helper; generated archives go to `build/packages/` |
@@ -25,7 +26,7 @@ sanitizes HTML and adds code highlighting, math, and diagrams; these processors 
 on demand.
 
 Keep generated output under `build/`, `apps/desktop/dist/`, and `apps/desktop/src-tauri/target/`.
-Keep user documentation in `docs/`; put theme assets in `themes/` and runnable examples in
+Keep user documentation in `docs/`; put theme assets in `apps/desktop/themes/` and runnable examples in
 `examples/`. Completed implementation plans and local probe results do not belong in shipped docs.
 Repository-specific implementation and verification rules are in [AGENTS.md](../AGENTS.md).
 
@@ -34,7 +35,9 @@ Repository-specific implementation and verification rules are in [AGENTS.md](../
 - A C17 compiler and CMake 3.24 or later.
 - For the interactive CLI: a POSIX terminal, UTF-8 locale, and wide-character ncurses development
   files (`sudo apt install libncurses-dev` on Debian/Ubuntu; system ncurses on macOS).
-- Python 3 is optional for the real-terminal CLI integration tests.
+- Python 3 is optional for real-terminal CLI integration tests. The desktop editor manages its
+  own Python for plugins. The standalone host requires Python 3.10 or newer. Run `python3 -m unittest discover -s support/plugins -v` to
+  test the shared protocol without installing external plugins.
 - Node.js 22.12–22.x or 24 or later, and npm.
 - Stable Rust and Cargo.
 - The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system.
@@ -152,7 +155,8 @@ python scripts/package.py --installer
 
 Use `python3` where required. The script collects the installer and creates a portable archive in
 `build/packages/`. Each output is limited to 80,000,000 bytes. Portable archives include licenses
-and use home-directory settings by default; `.mdeditor-portable` is an opt-in user marker.
+and a `.mdeditor-portable` marker beside the executable or app bundle. Native installers do not
+include the marker and use home-directory settings by default.
 
 Windows PDF export uses WebView2. macOS and Linux use the native PDF renderer, so its dependencies
 remain enabled on those platforms. Windows uses the shared WebView2 runtime; the installer can

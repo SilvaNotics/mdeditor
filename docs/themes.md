@@ -8,9 +8,9 @@ The built-in themes are Daylight, Midnight, Paper, Evergreen, Catppuccin Latte, 
 
 ## Install a custom theme
 
-Open Settings → Appearance and expand Custom themes to find the theme directory. Save a UTF-8 `.json` file directly in that folder, then use Reload themes. The normal folder is `~/.mdeditor/themes/`; a user-created `.mdeditor-portable` marker switches it to `.mdeditor/themes/` beside the executable. Select the theme from the gallery. The filename identifies the theme, so changing its name changes its saved selection ID.
+Open Settings → Appearance and expand Custom themes to find the theme directory. Save a UTF-8 `.json` file directly in that folder, then use Reload themes. The normal folder is `~/.mdeditor/themes/`; the `.mdeditor-portable` marker included in portable archives switches it to `.mdeditor/themes/` beside the executable. Select the theme from the gallery. The filename identifies the theme, so changing its name changes its saved selection ID.
 
-Start with [`themes/blue-hour.json`](../themes/blue-hour.json). The machine-readable contract is [`themes/schema.json`](../themes/schema.json), which editors can associate with your theme file:
+Start with [`apps/desktop/themes/blue-hour.json`](../apps/desktop/themes/blue-hour.json). The machine-readable contract is [`apps/desktop/themes/schema.json`](../apps/desktop/themes/schema.json), which editors can associate with your theme file:
 
 ```json
 {

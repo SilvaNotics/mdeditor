@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useStat
 import './boot';
 import { createRoot } from 'react-dom/client';
 import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
-import { EditorState, Text } from '@codemirror/state';
+import { isolateHistory } from '@codemirror/commands';
+import { EditorState, Text, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -33,8 +34,10 @@ import { Menu } from './menu';
 import { panelLimit, SidebarResize } from './sidebar-resize';
 import { previewSlot } from './tabs';
 import { ContextMenu, type MenuRow } from './context-menu';
+import { emptyInventory, managePlugins, type Inventory, type Plugin, type PluginAction, type PluginSelection } from './plugins';
 import './style.css';
 
+const PluginDialog = lazy(() => import('./plugin-dialog'));
 const SettingsDialog = lazy(() => import('./settings'));
 const buildPreview: typeof import('./preview')['buildPreview'] = async (...args) => (await import('./preview')).buildPreview(...args);
 
@@ -126,6 +129,18 @@ function App({ settings }: { settings: SettingsState }) {
   const [active, setActive] = useState(tabs[0]!);
   const currentTabs = useRef({ tabs, active });
   currentTabs.current = { tabs, active };
+  const [inventory, setInventory] = useState(emptyInventory);
+  const [pluginSelection, setPluginSelection] = useState<PluginSelection>();
+  async function refreshPlugins() {
+    const result = await managePlugins<Inventory>({ op: 'list' });
+    if (result?.plugins) setInventory(result);
+  }
+  useEffect(() => {
+    if (isTauri()) void refreshPlugins().catch(() => {});
+  }, []);
+  const pluginActions = inventory.plugins.filter(({ enabled }) => enabled).flatMap(({ manifest }) =>
+    manifest.actions.map((action) => ({ plugin: manifest, action })));
+
   const [folder, setFolder] = useState<Folder | null>(null);
   const [refresh, bumpRefresh] = useReducer((count: number) => count + 1, 0);
   const [previewQueue] = useState(() => new PreviewQueue());
@@ -510,6 +525,26 @@ function App({ settings }: { settings: SettingsState }) {
     setTabs((current) => current.length === 1 && current[0]!.welcome ? [tab] : [...current, tab]);
     setActive(tab);
   }
+
+  function openPlugin(plugin: Plugin, action: PluginAction) {
+    if (working || pluginSelection || settingsOpen || (action.kind !== 'import' && active.welcome)) return;
+    const original = active.state.doc;
+    const tab = active;
+    setPluginSelection({ plugin, action, text: action.kind === 'import' ? null : original.toString(),
+      file: tab.file?.id ?? null, name: tab.file?.name ?? localName(tab), apply: (text) => {
+        const markdown = decodeDocument(text).text;
+        if (action.kind === 'import') { draft(action.title, markdown); return; }
+        if (currentTabs.current.active !== tab || !tab.state.doc.eq(original)) throw new Error(t('pluginDocumentChanged'));
+        if (markdown === original.toString()) return;
+        const update = { changes: { from: 0, to: original.length, insert: markdown },
+          annotations: [Transaction.userEvent.of('input.plugin'), isolateHistory.of('full')] };
+        if (editor.current && tab.mode !== 'reading') editor.current.dispatch(update);
+        else { tab.state = tab.state.update(update).state; tab.preview = false; tab.autosave.changed(); redraw(); }
+      },
+    });
+  }
+  const openPluginRef = useRef(openPlugin);
+  openPluginRef.current = openPlugin;
 
   function exportError(error: unknown) {
     const message = typeof error === 'string' ? error : error instanceof Error ? error.message : String(error);
@@ -1006,10 +1041,14 @@ function App({ settings }: { settings: SettingsState }) {
       { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
       { item: 'Separator' },
       { id: 'import', text: text('importMenu'), action: () => void importRef.current() },
+      ...pluginActions.filter(({ action }) => action.kind !== 'export').map(({ plugin, action }) => ({
+        id: `${plugin.id}:${action.id}`, text: action.title, enabled: !working && (action.kind === 'import' || !active.welcome), action: () => openPluginRef.current(plugin, action),
+      })),
       { text: text('export'), enabled: !active.welcome && !working, items: [
         { id: 'exportPdf', text: text('exportPdf'), enabled: !working, action: () => void exportPdfRef.current() },
         { id: 'exportEpub', text: text('exportEpub'), enabled: !working, action: () => void exportMarkdownRef.current('epub') },
         { id: 'exportWord', text: text('exportWord'), enabled: !working, action: () => void exportMarkdownRef.current('word') },
+        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({ id: `${plugin.id}:${action.id}`, text: action.title, action: () => openPluginRef.current(plugin, action) })),
       ] },
       { item: 'Separator' },
       { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => openSettings() },
@@ -1044,10 +1083,10 @@ function App({ settings }: { settings: SettingsState }) {
       if (!disposed) setNativeMenu(false);
     });
     return () => { disposed = true; };
-  }, [language, folder, reading, active, working]);
+  }, [language, folder, reading, active, working, inventory, welcome]);
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
-      if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open) return;
+      if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open || window.document.querySelector('.plugin-dialog[open]')) return;
       const key = event.key.toLowerCase();
       if (key === ',') {
         event.preventDefault();
@@ -1103,6 +1142,9 @@ function App({ settings }: { settings: SettingsState }) {
               <button type="button" disabled={working} onClick={() => { close(); void importFile(); }}>
                 <FileUp size={15} aria-hidden="true" />{t('importMenu')}
               </button>
+              {pluginActions.filter(({ action }) => action.kind !== 'export').map(({ plugin, action }) =>
+                <button type="button" key={`${plugin.id}:${action.id}`} disabled={working || (action.kind !== 'import' && welcome)}
+                  onClick={() => { close(); openPlugin(plugin, action); }}>{action.title}</button>)}
               <div className="menu-submenu" data-open={fileExportOpen} onPointerLeave={() => setFileExportOpen(false)}>
                 <button type="button" disabled={working || welcome} aria-haspopup="menu" aria-expanded={fileExportOpen}
                   onClick={() => setFileExportOpen((open) => !open)}>
@@ -1118,6 +1160,9 @@ function App({ settings }: { settings: SettingsState }) {
                   <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>
                     <FilePenLine size={15} aria-hidden="true" />{t('exportWord')}
                   </button>
+                  {pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) =>
+                    <button type="button" key={`${plugin.id}:${action.id}`} disabled={working}
+                      onClick={() => { close(); openPlugin(plugin, action); }}>{action.title}</button>)}
                 </div>
               </div>
               <hr />
@@ -1313,7 +1358,8 @@ function App({ settings }: { settings: SettingsState }) {
     </footer>
     {frameless && <WindowResizers />}
     {context && <ContextMenu x={context.x} y={context.y} label={t('editorMenu')} items={contextItems} onClose={() => setContext(null)} />}
-    <Suspense fallback={null}>{settingsOpen && <SettingsDialog dialog={settingsDialog} state={settings} onClose={() => setSettingsOpen(false)} />}</Suspense>
+    <Suspense fallback={null}>{settingsOpen && <SettingsDialog dialog={settingsDialog} state={settings} plugins={inventory} refreshPlugins={refreshPlugins} onClose={() => setSettingsOpen(false)} />}</Suspense>
+    <Suspense fallback={null}>{pluginSelection && <PluginDialog selection={pluginSelection} locale={language} onClose={() => setPluginSelection(undefined)} />}</Suspense>
     <dialog ref={prompt} aria-labelledby="save-title" onClose={(event) => {
       const value = event.currentTarget.returnValue;
       resolvePrompt.current?.(value === 'save' || value === 'saveAs' || value === 'discard' ? value : 'cancel');
