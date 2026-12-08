@@ -1,16 +1,18 @@
 import { useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, RotateCw, Search, Settings, Settings2, Type, X } from 'lucide-react';
+import { Check, Eye, EyeOff, ExternalLink, FileText, Keyboard, KeyRound, Palette, Puzzle, RotateCw, Search, Settings, Settings2, Type, X } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { languages, supportedLanguage, useTranslation, type Message } from './locale';
 import { builtInThemes } from './themes';
 import { codeFonts, defaultEditorPreferences, type CodeFont, type EditorPreferences } from './preferences';
 import type { SettingsState } from './settings-state';
+import { PluginSettings } from './plugin-settings';
+import { emptyInventory, type Inventory } from './plugins';
 import './settings.css';
 
-type Category = 'general' | 'editor' | 'appearance' | 'files' | 'import' | 'keyboard';
+type Category = 'general' | 'editor' | 'appearance' | 'files' | 'import' | 'plugins' | 'keyboard';
 type Row = { label: Message; hint?: Message; control: ReactNode };
 
-export default function SettingsDialog({ dialog, state, onClose }: { dialog: RefObject<HTMLDialogElement | null>; state: SettingsState; onClose: () => void }) {
+export default function SettingsDialog({ dialog, state, onClose, plugins = emptyInventory, refreshPlugins = async () => {} }: { dialog: RefObject<HTMLDialogElement | null>; state: SettingsState; onClose: () => void; plugins?: Inventory; refreshPlugins?: () => Promise<void> }) {
   const t = useTranslation();
   const [category, setCategory] = useState<Category>('general');
   const [search, setSearch] = useState('');
@@ -23,6 +25,7 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
     { id: 'appearance', title: 'appearance', description: 'appearanceDescription', icon: Palette },
     { id: 'files', title: 'filesSettings', description: 'filesDescription', icon: FileText },
     { id: 'import', title: 'mineru', description: 'importDescription', icon: KeyRound },
+    { id: 'plugins', title: 'plugins', description: 'pluginDescription', icon: Puzzle },
     { id: 'keyboard', title: 'keyboardSettings', description: 'shortcutsHint', icon: Keyboard },
   ] as const;
   const toggle = (key: keyof EditorPreferences, label: Message) => <input type="checkbox" role="switch" aria-label={t(label)}
@@ -92,7 +95,8 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
             const showImport = id === 'import' && (pageMatch || matches(t('pdfWordImport'), t('mineruKey'), t('mineruLanguage'), t('mineruKeyHint')));
             const showEpub = id === 'import' && (pageMatch || matches(t('epubImport'), t('epubImportHint'), t('pandocInstallHint')));
             const showKeyboard = id === 'keyboard' && (pageMatch || matches(t('save'), t('findReplace'), t('bold'), t('italic')));
-            if (!filtered.length && !showTheme && !showImport && !showEpub && !showKeyboard) return null;
+            const showPlugins = id === 'plugins' && (pageMatch || matches(t('pluginInstall'), t('pluginManagedEnvironment')));
+            if (!showPlugins && !filtered.length && !showTheme && !showImport && !showEpub && !showKeyboard) return null;
             results++;
             return <section className="settings-section" key={id}>
               {query && <h3>{t(title)}</h3>}<p className="settings-description">{t(description)}</p>
@@ -109,6 +113,7 @@ export default function SettingsDialog({ dialog, state, onClose }: { dialog: Ref
                   void invoke('open_external', { url: 'https://pandoc.org/installing.html' }).catch(() => {});
                 }}><ExternalLink size={14} aria-hidden="true" />{t('pandocDocs')}</button>
               </section>}
+              {showPlugins && <PluginSettings inventory={plugins} refresh={refreshPlugins} />}
               {showKeyboard && <ShortcutList />}
             </section>;
           })}

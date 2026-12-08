@@ -8,6 +8,8 @@ mod export;
 mod images;
 mod import;
 mod mineru;
+mod plugin_runtime;
+mod plugins;
 mod print;
 
 use documents::{DirectoryEntry, Documents, FileInfo, OpenedFile, Workspace};
@@ -713,6 +715,7 @@ fn main() {
         .manage(StartupPath::default())
         .manage(PendingFiles::default())
         .manage(mineru::Cancel::default())
+        .manage(plugins::Jobs::default())
         .plugin(tauri_plugin_dialog::init())
         // The editor supplies its own context menus; the plugin gives Cut/Copy/Paste real system
         // clipboard access, which WebView2 does not expose to `navigator.clipboard` reliably.
@@ -764,6 +767,12 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            plugins::plugin_manage,
+            plugins::plugin_open,
+            plugins::plugin_execute,
+            plugins::plugin_page,
+            plugins::plugin_save,
+            plugins::plugin_close,
             open_document,
             open_path,
             open_workspace,

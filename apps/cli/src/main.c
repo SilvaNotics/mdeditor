@@ -1,4 +1,5 @@
 #include "mdeditor.h"
+#include "cli_plugin.h"
 #ifdef MDEDITOR_CLI_TUI
 #include "cli_app.h"
 #include "cli_layout.h"
@@ -28,6 +29,7 @@ static const char usage[] =
     "       mdeditor cat <file>\n"
     "       mdeditor render [--format html|terminal] [--width N]\n"
     "                       [--color auto|always|never] <file>\n"
+    "       mdeditor plugin <command> [arguments]\n"
     "       mdeditor --help\n";
 static const char html_head[] =
     "<!doctype html>\n<html><head><meta charset=\"utf-8\">\n"
@@ -106,6 +108,8 @@ static int run(int argc, char **argv)
         fputs(usage, stdout);
         return 0;
     }
+    if (argc > 1 && strcmp(argv[1], "plugin") == 0)
+        return argc > 2 ? cli_plugin(argc - 2, argv + 2) : usage_error();
     if (argc > 1 && strcmp(argv[1], "cat") == 0)
         return argc == 3 ? output_file(argv[2], false, false, 0, 0) : usage_error();
     if (argc > 1 && strcmp(argv[1], "render") == 0) {

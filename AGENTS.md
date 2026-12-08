@@ -8,7 +8,7 @@ them as rules, not suggestions.
 - `README.md` is the project overview and quick start. Detailed usage belongs in
   `docs/user-guide.md`, build and release instructions in `docs/development.md`, and the native
   theme contract in `docs/themes.md`. Keep relative links correct when moving text.
-- Keep theme examples and schema in `themes/`, Markdown samples in `examples/`, and legal notices
+- Keep theme examples and schema in `apps/desktop/themes/`, Markdown samples in `examples/`, and legal notices
   at the root and under `third_party/`. Remove completed implementation plans and stale local
   verification notes instead of publishing them as user documentation.
 
@@ -235,7 +235,7 @@ test's Tauri mock.
 - Diagrams come from Pele, not mermaid.js. The theme is injected as `--pele-*` declarations inside
   the root `<svg>`'s `style` attribute, and the categorical palette maps `--pele-series-N` to the
   theme's `--series-1..8`.
-- Themes use the native JSON v1 contract in `docs/themes.md` and `themes/schema.json`; Obsidian CSS folders are no longer read. Every built-in defines all 31 color roles. A custom palette inherits one built-in of the same appearance; selected colors must be cleared on a theme switch so overrides do not leak into the next palette. Typography comes from editor preferences, independently of the palette.
+- Themes use the native JSON v1 contract in `docs/themes.md` and `apps/desktop/themes/schema.json`; Obsidian CSS folders are no longer read. Every built-in defines all 31 color roles. A custom palette inherits one built-in of the same appearance; selected colors must be cleared on a theme switch so overrides do not leak into the next palette. Typography comes from editor preferences, independently of the palette.
 - Keep the settings UI and preview processor behind dynamic imports: the empty editor must not load the settings chunk, DOMPurify, or the CSS parser. Verify with actual `performance.getEntriesByType('resource')`, not just emitted chunk names.
 - On Windows, PDF uses WebView2 (`print.rs`), so keep `rdocx`'s native PDF route behind `cfg(not(target_os = "windows"))`. Accidentally compiling it added roughly 19 MB after size optimization, including 32 fallback fonts. Word and EPUB do not need that renderer. Non-Windows builds still need it for PDF.
 - Do not write `session.json` until initial settings and session restoration have finished. A 500 ms save timer can otherwise replace the previous workspace with the empty welcome state while theme files are still loading. Resize listeners gated on readiness must include readiness in their effect dependencies.
@@ -384,9 +384,9 @@ test's Tauri mock.
   and do not wait for CI: build on Windows, then copy the folder to
   `C:\Users\<user>\Desktop\mdeditor-v<version>-windows-x86_64\` with `mdeditor-desktop.exe`,
   `licenses/` (the MDEditor licence, `NOTICE.md`, and every file in `third_party/licenses/`,
-  including the generated `DEPENDENCIES.txt`) and **no** `.mdeditor-portable` marker: the package
-  must run on a double click and store settings in `~/.mdeditor`. Only a marker the user adds
-  themselves switches storage beside the executable.
+  including the generated `DEPENDENCIES.txt`) and an empty `.mdeditor-portable` marker beside
+  the executable. Portable copies store settings in the adjacent `.mdeditor/`; installers use
+  `~/.mdeditor/` by default.
 - When the user does ask for a release: commit, annotate `v<version>`, push `main` and the tag, watch
   the tag run for all four builds plus the release job, then rewrite the desktop copy from the
   Windows zip so what they launch is byte-identical to the published artefact.
@@ -419,6 +419,6 @@ test's Tauri mock.
   and `Stop-Process` any app instance you started. A cleanup call that also contains `rm -rf` in the
   same `wsl` command is rejected by the destructive-command guard; split it.
 - The user sometimes uses a different Windows account (`20448`) and a different desktop folder;
-  `licenses/` must travel with the exe. Do not add the portable marker for them.
+  `licenses/` and `.mdeditor-portable` must travel with the portable exe.
 
 - Windows native builds may hit MAX_PATH inside CMake/MSBuild when the temporary source root is long. Use a short directory junction under `%TEMP%` pointing only at the agent's own build tree, and remove the junction after building. Do not create an unexplained `subst` drive: it appears in the user's Explorer as a new disk.

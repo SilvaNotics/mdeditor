@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — 2026-12-08
+
+- Discover and manage optional document plugins for import, export and Markdown conversion, with
+  the same protocol in the desktop and CLI. Desktop prepares a private runtime and plugin
+  dependencies on demand. Paper PDF 0.1.0 is distributed separately with grouped, localized
+  export options and paged preview.
+- Use defaults for omitted settings fields while preserving existing preferences.
+- Include a portable marker in archives so they create their configuration directory beside the
+  application.
+- Move the desktop theme schema and example into `apps/desktop/themes/`.
+
 ## 0.6.7 — 2026-12-04
 
 - Keep Reading list markers and task checkboxes inside the document, matching preview indentation.

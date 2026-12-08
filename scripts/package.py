@@ -46,6 +46,8 @@ def package(include_installer: bool):
         installer, = matches
 
     with TemporaryDirectory(dir=output) as staging:
+        marker = Path(staging) / '.mdeditor-portable'
+        marker.touch()
         if system == 'darwin':
             bundle = target / 'bundle' / 'macos' / f"{config['productName']}.app"
             if not (bundle / 'Contents' / 'Resources' / 'licenses' / notices.name).is_file():
@@ -53,12 +55,14 @@ def package(include_installer: bool):
             archive = Path(staging) / f'{name}.zip'
             portable = Path(staging) / name
             portable.mkdir()
+            shutil.copyfile(marker, portable / marker.name)
             subprocess.run(['ditto', bundle, portable / bundle.name], check=True)
             subprocess.run(['ditto', '-c', '-k', '--keepParent', portable, archive], check=True)
         elif system in ('windows', 'linux'):
             executable = config['mainBinaryName'] + ('.exe' if system == 'windows' else '')
             files = [
                 (target / executable, executable),
+                (marker, marker.name),
                 (ROOT / 'LICENSE.md', 'licenses/MDEditor-LICENSE.md'),
             ]
             notice = ROOT / 'NOTICE.md'
