@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2 — 2026-12-09
+
+- Upgrade `serde_json` to 1.0.157 to address RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+- Allow slower frontend integration tests enough time on macOS Intel runners.
+
 ## 0.7.1 — 2026-12-09
 
 - Stream and verify plugin runtime downloads with bounded connection and total
