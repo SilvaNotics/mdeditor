@@ -238,6 +238,10 @@ test's Tauri mock.
 - Themes use the native JSON v1 contract in `docs/themes.md` and `apps/desktop/themes/schema.json`; Obsidian CSS folders are no longer read. Every built-in defines all 31 color roles. A custom palette inherits one built-in of the same appearance; selected colors must be cleared on a theme switch so overrides do not leak into the next palette. Typography comes from editor preferences, independently of the palette.
 - Keep the settings UI and preview processor behind dynamic imports: the empty editor must not load the settings chunk, DOMPurify, or the CSS parser. Verify with actual `performance.getEntriesByType('resource')`, not just emitted chunk names.
 - On Windows, PDF uses WebView2 (`print.rs`), so keep `rdocx`'s native PDF route behind `cfg(not(target_os = "windows"))`. Accidentally compiling it added roughly 19 MB after size optimization, including 32 fallback fonts. Word and EPUB do not need that renderer. Non-Windows builds still need it for PDF.
+- A plugin manifest's `browser: "chromium"` means Chromium-compatible rendering, not an unconditional
+  managed download. The host skips Playwright browser installation on Windows, and browser plugins
+  try Edge, Chrome, then the managed Chromium channel. The Playwright CDN can stall at zero bytes on
+  Windows even when PyPI and Edge work; do not make first-time setup depend on that download.
 - Do not write `session.json` until initial settings and session restoration have finished. A 500 ms save timer can otherwise replace the previous workspace with the empty welcome state while theme files are still loading. Resize listeners gated on readiness must include readiness in their effect dependencies.
 - Windows-written JSON can start with a UTF-8 BOM (`EF BB BF`). Strip one leading BOM before parsing settings or native themes; `serde_json::from_str` otherwise rejects a valid file at line 1 column 1 and settings changes cannot save because they read the old file first. Preserve the existing values rather than replacing the file with defaults.
 - Document styles (a `<style>` block or a `style` attribute) go through

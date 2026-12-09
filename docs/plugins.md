@@ -4,8 +4,10 @@
 
 MDEditor discovers local plugins that import files, export documents or propose edits to Markdown.
 Install a plugin ZIP in **Settings → Plugins**, then enable it. Desktop prepares a private
-Python runtime and installs each plugin's pinned dependencies on demand. A plugin can also
-request a managed Chromium download. The first setup needs internet access. Use **Manage →
+Python runtime and installs each plugin's pinned dependencies on demand. On Windows, browser-based
+plugins use the installed Edge or Chrome before a managed Chromium download. Other systems provision
+managed Chromium when the plugin requests it. The first setup needs internet access and can take
+several minutes. Use **Manage →
 Repair environment** to retry setup. Earlier per-plugin Python overrides can be cleared with
 **Use managed environment**. Enabled actions appear in **File** or **File → Export**.
 
@@ -51,9 +53,11 @@ include a root `pyproject.toml` and its committed `uv.lock`. Declare runtime dep
 `[project].dependencies`; keep development tools in a non-default group. The host's private `uv`
 syncs locked dependencies into that plugin's `.venv` without installing packages into the user's
 Python or system environment. A plugin with no Python dependencies can omit both files. Include
-`browser: "chromium"` in the manifest to install Chromium through a locked `playwright` dependency.
-The plugin can launch it with `channel="chromium"`. On Linux the browser still needs system shared
-libraries. The existing per-plugin interpreter override still runs the selected interpreter
+`browser: "chromium"` in the manifest when the plugin needs Chromium-compatible HTML-to-PDF
+printing. On Windows, plugins should try the installed Edge and Chrome channels before falling back
+to managed `channel="chromium"`. Other systems install the managed browser through the locked
+`playwright` dependency. On Linux the browser still needs system shared libraries. The existing
+per-plugin interpreter override still runs the selected interpreter
 directly; the managed `uv` environment never modifies that interpreter. The host does not run
 package build or operating-system setup commands.
 

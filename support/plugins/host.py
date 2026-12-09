@@ -278,13 +278,15 @@ def isolated_env(root):
            if not key.upper().startswith(('UV_', 'PIP_', 'PYTHON', 'PLAYWRIGHT_')) and key.upper() != 'VIRTUAL_ENV'}
     env['UV_CACHE_DIR'] = str(root / '.runtime' / 'cache')
     env['UV_HTTP_TIMEOUT'] = '30'
+    env['UV_HTTP_CONNECT_TIMEOUT'] = '15'
     env['UV_HTTP_RETRIES'] = '3'
+    env['UV_CONCURRENT_DOWNLOADS'] = '1'
     env['PLAYWRIGHT_BROWSERS_PATH'] = str(root / '.runtime' / 'browsers')
     return env
 
 
 def setup_process(command, root, cancelled):
-    deadline = time.monotonic() + 600
+    deadline = time.monotonic() + 1800
     with tempfile.TemporaryFile() as log, subprocess.Popen(
             command, cwd=root, env=isolated_env(root), stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT,
@@ -298,6 +300,21 @@ def setup_process(command, root, cancelled):
         if child.returncode:
             log.seek(max(0, log.tell() - 2500))
             raise PluginError(log.read().decode('utf-8', errors='replace').strip(), 'environment-setup')
+
+
+def system_chromium_available():
+    if os.name != 'nt':
+        return False
+    if any(shutil.which(name) for name in ('msedge', 'msedge.exe', 'chrome', 'chrome.exe')):
+        return True
+    roots = (os.environ.get('PROGRAMFILES(X86)'), os.environ.get('PROGRAMFILES'), os.environ.get('LOCALAPPDATA'))
+    candidates = []
+    for root in filter(None, roots):
+        candidates.extend((
+            Path(root) / 'Microsoft/Edge/Application/msedge.exe',
+            Path(root) / 'Google/Chrome/Application/chrome.exe',
+        ))
+    return any(path.is_file() for path in candidates)
 
 
 def plugin_python(root, path, data, cancelled=lambda: False, progress=lambda _: None):
@@ -320,7 +337,7 @@ def plugin_python(root, path, data, cancelled=lambda: False, progress=lambda _: 
             shutil.rmtree(venv)
         setup_process([uv, '--no-config', 'sync', '--locked', '--no-default-groups', '--no-install-project',
                        '--no-build', '--project', path, '--python', sys.executable], root, cancelled)
-        if data.get('browser') == 'chromium':
+        if data.get('browser') == 'chromium' and not system_chromium_available():
             with plugin_lock(root, 'managed-browser'):
                 setup_process([python, '-I', '-m', 'playwright', 'install', 'chromium', '--no-shell', '--no-remove'],
                               root, cancelled)

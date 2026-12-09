@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3 — 2026-12-09
+
+- Reuse installed Edge or Chrome for document plugins on Windows instead of
+  downloading a second Chromium browser during first-time setup.
+- Serialize dependency downloads, bound connection setup, and allow slow
+  package installations up to 30 minutes without timing out after most files
+  have already downloaded.
+
 ## 0.7.2 — 2026-12-09
 
 - Upgrade `serde_json` to 1.0.157 to address RUSTSEC-2026-0649,
