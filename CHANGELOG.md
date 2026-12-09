@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.1 — 2026-12-09
+
+- Stream and verify plugin runtime downloads with bounded connection and total
+  timeouts plus retries, so first-time setup survives slow or transient
+  networks.
+- Set explicit network timeout and retry limits for plugin dependency setup.
+
 ## 0.7.0 — 2026-12-08
 
 - Discover and manage optional document plugins for import, export and Markdown conversion, with
