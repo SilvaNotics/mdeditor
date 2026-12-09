@@ -1,7 +1,7 @@
 //! Lazily provision the Desktop plugin host within the shared plugin data directory.
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -20,10 +20,51 @@ const UV_ASSETS: &[(&str, &str, &str, &str)] = &[
 const UV_VERSION: &str = "0.13.9";
 const UV_EXE: &str = if cfg!(windows) { "uv.exe" } else { "uv" };
 const PYTHON: &str = "3.13";
+const DOWNLOAD_ATTEMPTS: usize = 3;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{Read, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    fn serve(responses: Vec<(u16, Vec<u8>)>) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = thread::spawn(move || {
+            for (status, body) in responses {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = socket.read(&mut request);
+                if write!(
+                    socket,
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                for chunk in body.chunks(7) {
+                    if socket.write_all(chunk).is_err() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                }
+            }
+        });
+        (format!("http://{address}/asset"), handle)
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
 
     #[test]
     fn discovers_python_after_portable_directory_moves() {
@@ -48,6 +89,52 @@ mod tests {
             existing(&new_root),
             Some(new_root.join(".runtime").join(relative))
         );
+    }
+
+    #[test]
+    fn streams_and_persists_a_verified_download() {
+        let body = b"verified asset".repeat(100);
+        let (url, server) = serve(vec![(200, body.clone())]);
+        let temp = tempfile::tempdir().unwrap();
+        let file = download_verified(&url, &digest(&body), 4096, temp.path()).unwrap();
+        assert_eq!(fs::read(file.path()).unwrap(), body);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn retries_transient_http_failures() {
+        let body = b"second attempt".to_vec();
+        let (url, server) = serve(vec![(503, Vec::new()), (200, body.clone())]);
+        let temp = tempfile::tempdir().unwrap();
+        let file = download_verified(&url, &digest(&body), 4096, temp.path()).unwrap();
+        assert_eq!(fs::read(file.path()).unwrap(), body);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn retries_after_a_digest_mismatch() {
+        let body = b"correct body".to_vec();
+        let (url, server) = serve(vec![
+            (200, b"wrong body".to_vec()),
+            (200, body.clone()),
+        ]);
+        let temp = tempfile::tempdir().unwrap();
+        let file = download_verified(&url, &digest(&body), 4096, temp.path()).unwrap();
+        assert_eq!(fs::read(file.path()).unwrap(), body);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn rejects_an_oversized_response() {
+        let body = vec![b'x'; 128];
+        let (url, server) = serve(vec![
+            (200, body.clone()),
+            (200, body.clone()),
+            (200, body),
+        ]);
+        let temp = tempfile::tempdir().unwrap();
+        assert!(download_verified(&url, "unused", 64, temp.path()).is_err());
+        server.join().unwrap();
     }
 }
 
@@ -160,28 +247,11 @@ fn download_uv(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .find(|&&(os, arch, _, _)| os == std::env::consts::OS && arch == std::env::consts::ARCH)
         .ok_or("Automatic plugin setup is unavailable on this platform")?;
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()?;
-    let mut wheel = Vec::new();
-    client
-        .get(url)
-        .send()?
-        .error_for_status()?
-        .take(MAX_WHEEL as u64 + 1)
-        .read_to_end(&mut wheel)?;
-    let actual: String = Sha256::digest(&wheel)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    if wheel.len() > MAX_WHEEL || actual != digest {
-        return Err("The downloaded plugin installer did not pass verification".into());
-    }
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(wheel))?;
+    let parent = path.parent().ok_or("Missing runtime directory")?;
+    let wheel = download_verified(url, digest, MAX_WHEEL as u64, parent)?;
+    let mut archive = zip::ZipArchive::new(File::open(wheel.path())?)?;
     let mut entry = archive.by_name(&format!("uv-{UV_VERSION}.data/scripts/{UV_EXE}"))?;
-    let mut file =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing runtime directory")?)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
     std::io::copy(&mut entry, &mut file)?;
     #[cfg(unix)]
     {
@@ -191,4 +261,61 @@ fn download_uv(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     }
     file.persist(path)?;
     Ok(())
+}
+
+fn download_verified(
+    url: &str,
+    expected: &str,
+    maximum: u64,
+    directory: &Path,
+) -> Result<tempfile::NamedTempFile, Box<dyn std::error::Error>> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(300))
+        .build()?;
+    let mut last_error = None;
+    for _ in 0..DOWNLOAD_ATTEMPTS {
+        match download_attempt(&client, url, expected, maximum, directory) {
+            Ok(file) => return Ok(file),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| "Plugin installer download failed".into()))
+}
+
+fn download_attempt(
+    client: &reqwest::blocking::Client,
+    url: &str,
+    expected: &str,
+    maximum: u64,
+    directory: &Path,
+) -> Result<tempfile::NamedTempFile, Box<dyn std::error::Error>> {
+    let mut response = client.get(url).send()?.error_for_status()?;
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    let mut hasher = Sha256::new();
+    let mut total = 0_u64;
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let count = response.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        total += count as u64;
+        if total > maximum {
+            return Err("The plugin installer exceeded its size limit".into());
+        }
+        hasher.update(&buffer[..count]);
+        file.write_all(&buffer[..count])?;
+    }
+    let actual: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
+        return Err("The plugin installer did not pass verification".into());
+    }
+    file.flush()?;
+    Ok(file)
 }
