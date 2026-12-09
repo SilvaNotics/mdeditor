@@ -114,10 +114,7 @@ mod tests {
     #[test]
     fn retries_after_a_digest_mismatch() {
         let body = b"correct body".to_vec();
-        let (url, server) = serve(vec![
-            (200, b"wrong body".to_vec()),
-            (200, body.clone()),
-        ]);
+        let (url, server) = serve(vec![(200, b"wrong body".to_vec()), (200, body.clone())]);
         let temp = tempfile::tempdir().unwrap();
         let file = download_verified(&url, &digest(&body), 4096, temp.path()).unwrap();
         assert_eq!(fs::read(file.path()).unwrap(), body);
@@ -127,11 +124,7 @@ mod tests {
     #[test]
     fn rejects_an_oversized_response() {
         let body = vec![b'x'; 128];
-        let (url, server) = serve(vec![
-            (200, body.clone()),
-            (200, body.clone()),
-            (200, body),
-        ]);
+        let (url, server) = serve(vec![(200, body.clone()), (200, body.clone()), (200, body)]);
         let temp = tempfile::tempdir().unwrap();
         assert!(download_verified(&url, "unused", 64, temp.path()).is_err());
         server.join().unwrap();
