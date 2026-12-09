@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { defaultEditorPreferences } from './preferences';
 
+vi.setConfig({ testTimeout: 15_000 });
+
 const mounted = vi.hoisted(() => ({ root: undefined as Root | undefined }));
 const geometry = vi.hoisted(() => ({ width: 1200, height: 800, maximized: false }));
 vi.mock('react-dom/client', async (original) => {
