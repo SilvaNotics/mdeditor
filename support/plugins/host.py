@@ -277,6 +277,8 @@ def isolated_env(root):
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(('UV_', 'PIP_', 'PYTHON', 'PLAYWRIGHT_')) and key.upper() != 'VIRTUAL_ENV'}
     env['UV_CACHE_DIR'] = str(root / '.runtime' / 'cache')
+    env['UV_HTTP_TIMEOUT'] = '30'
+    env['UV_HTTP_RETRIES'] = '3'
     env['PLAYWRIGHT_BROWSERS_PATH'] = str(root / '.runtime' / 'browsers')
     return env
 

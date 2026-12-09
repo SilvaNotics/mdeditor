@@ -78,6 +78,25 @@ class HostTests(unittest.TestCase):
         (path / 'uv.lock').write_text('version = 1\nrevision = 4\nrequires-python = ">=3.10"\n', encoding='utf-8')
         self.assertNotEqual(host.environment_key(path, 'chromium'), key)
 
+    def test_isolated_environment_sets_bounded_uv_network_limits(self):
+        spec = importlib.util.spec_from_file_location('host', HOST)
+        host = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(host)
+        old = os.environ.get('UV_HTTP_TIMEOUT')
+        os.environ['UV_HTTP_TIMEOUT'] = '999'
+        self.addCleanup(
+            lambda: os.environ.pop('UV_HTTP_TIMEOUT')
+            if old is None
+            else os.environ.__setitem__('UV_HTTP_TIMEOUT', old)
+        )
+        environment = host.isolated_env(self.root)
+        self.assertEqual(environment['UV_HTTP_TIMEOUT'], '30')
+        self.assertEqual(environment['UV_HTTP_RETRIES'], '3')
+        self.assertEqual(
+            environment['UV_CACHE_DIR'],
+            str(self.root / '.runtime' / 'cache'),
+        )
+
     def test_discovery_disabled_until_enabled_and_all_three_actions(self):
         self.bundle()
         self.cli('install', self.package)
