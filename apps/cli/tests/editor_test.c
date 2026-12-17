@@ -210,6 +210,18 @@ static void counts_and_repeat(void) {
     text(&b, "last\nlast\nlast");
     done(&b, &v);
 }
+static void substitution_keeps_previous_search_when_pattern_is_omitted(void) {
+    CliBuffer b;
+    CliVim v;
+    init(&b, &v, "foo bar foo\n");
+    keys(&v, "/foo\n");
+    CHECK(v.cursor == 8);
+    keys(&v, ":s//X/\n");
+    text(&b, "X bar foo\n");
+    keys(&v, "n");
+    CHECK(v.cursor == 6);
+    done(&b, &v);
+}
 static void substitution_edges(void) {
     CliBuffer b;
     CliVim v;
@@ -372,6 +384,7 @@ static void substitution_repeat_keeps_command_context(void) {
     done(&b, &v);
 }
 int main(void) {
+    substitution_keeps_previous_search_when_pattern_is_omitted();
     substitution_repeat_keeps_command_context();
     visual_replace_preserves_newlines();
     repeated_search_operator_keeps_origin();

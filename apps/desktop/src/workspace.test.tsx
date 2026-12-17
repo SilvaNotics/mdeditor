@@ -13,9 +13,18 @@ const api = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke, isTauri: () => false }));
+const dragApi = vi.hoisted(() => ({
+  tauri: false,
+  handler: undefined as ((event: { payload: unknown }) => void) | undefined,
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke, isTauri: () => dragApi.tauri, Channel: class { onmessage: unknown } }));
 vi.mock('@tauri-apps/api/window', () => ({
-  getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
+  getCurrentWindow: () => ({
+    onDragDropEvent: (handler: (event: { payload: unknown }) => void) => {
+      dragApi.handler = handler;
+      return Promise.resolve(() => { dragApi.handler = undefined; });
+    },
+  }),
 }));
 
 declare global {
@@ -40,6 +49,8 @@ function mount(element: ReactNode) {
 afterEach(() => {
   for (const unmount of mounted.splice(0)) unmount();
   api.invoke.mockClear();
+  dragApi.tauri = false;
+  dragApi.handler = undefined;
 });
 
 const folder: Folder = {
@@ -221,4 +232,46 @@ test('a new file gets the default Markdown extension when the name has none', as
   await settle();
 
   expect(api.invoke).toHaveBeenCalledWith('workspace_create_file', { folderParts: ['sub'], name: 'notes.md' });
+});
+
+test('a drop that returns from an OS drag uses the newest move handler', async () => {
+  dragApi.tauri = true;
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const first = vi.fn();
+  const second = vi.fn();
+  act(() => root.render(tree({ onMutated: first })));
+  act(() => root.render(tree({ onMutated: second })));
+  mounted.push(() => {
+    act(() => root.unmount());
+    host.remove();
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: undefined });
+  });
+  await settle();
+
+  const scroll = host.querySelector('.tree-scroll')!;
+  // jsdom has no layout, so point the hit test at the droppable tree area.
+  Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => scroll });
+
+  // Drag the row out of the window: the pointer handler arms the native drag for the OS.
+  const button = row(host, 'a.md');
+  act(() => {
+    button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    button.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 3000, clientY: 10 }));
+  });
+  await settle();
+  expect(dragApi.handler).toBeTruthy();
+  expect(api.invoke).toHaveBeenCalledWith('plugin:drag|start_drag', expect.anything());
+
+  // Dropping the same path back into the tree is a move, not a copy. It must use the callback
+  // from the latest render: the effect that owns this listener is never re-created for tabs.
+  act(() => {
+    dragApi.handler!({ payload: { type: 'drop', paths: ['/notes/a.md'], position: { x: 20, y: 20 } } });
+  });
+  await settle();
+  await settle();
+  expect(api.invoke).toHaveBeenCalledWith('workspace_move', { fromParts: ['a.md'], toFolderParts: [] });
+  expect(second).toHaveBeenCalledTimes(1);
+  expect(first).not.toHaveBeenCalled();
 });

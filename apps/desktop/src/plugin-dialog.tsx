@@ -121,7 +121,9 @@ export default function PluginDialog({ selection, locale, onClose }: {
         {field.choices.map((choice) => <option key={choice.value} value={choice.value}>{label(choice)}</option>)}
       </select> : <input disabled={busy} type={field.type === 'integer' ? 'number' : 'text'}
         value={String(value ?? '')} min={field.type === 'integer' ? field.min : undefined} max={field.type === 'integer' ? field.max : undefined}
-        onChange={(e) => setValue(field.type === 'integer' ? (e.target.value ? e.target.valueAsNumber : undefined) : e.target.value)} />}
+        onChange={(e) => setValue(field.type === 'integer'
+          ? (e.target.value === '' || Number.isNaN(e.target.valueAsNumber) ? undefined : e.target.valueAsNumber)
+          : e.target.value)} />}
     </label>;
   }
 

@@ -235,8 +235,12 @@ DOMPurify.addHook('uponSanitizeAttribute', (node, event) => {
   if (event.attrName === 'class') {
     if ((node.nodeName === 'SECTION' && event.attrValue === 'footnotes')
       || (node.nodeName === 'A' && event.attrValue === 'footnote-backref')) return;
+    // md4c wraps its task checkbox in a task list item. Keep that one class through the
+    // sanitiser so the binding below can require the whole generated shape, not just an input
+    // that happens to carry the checkbox class.
+    if (node.nodeName === 'LI' && event.attrValue === 'task-list-item') return;
     // The renderer's own task checkboxes are the only inputs the toggle may bind to, and its
-    // class is the only way to tell them apart from a checkbox written as raw HTML.
+    // class and parent class are the only way to tell them apart from raw HTML.
     if (node.nodeName === 'INPUT' && event.attrValue.split(/\s+/).includes('task-list-item-checkbox')) {
       event.attrValue = 'task-list-item-checkbox';
       return;
@@ -302,6 +306,7 @@ export async function buildPreview(html: string, load: LoadImage | null, signal:
     const item = input.parentElement;
     const owned = input.classList.contains('task-list-item-checkbox')
       && item?.tagName === 'LI'
+      && item.classList.contains('task-list-item')
       && item.firstElementChild === input;
     if (owned) boxes.push(input); else input.disabled = true;
   }

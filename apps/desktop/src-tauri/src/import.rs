@@ -12,6 +12,11 @@ const MAX_TITLE: usize = 120;
 const MAX_TITLE_BYTES: usize = 240;
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_INLINE_IMAGE_BYTES: usize = 24 * 1024 * 1024;
+/// The preview only accepts a base64 `data:` image while the complete URL stays this short.
+/// Keep this in step with `imageSource` in apps/desktop/src/preview.ts.
+const MAX_INLINE_DATA_URI_BYTES: usize = 12 * 1024 * 1024;
+/// The C core refuses documents over 16 MiB (MDEDITOR_MAX_DOCUMENT_BYTES in mdeditor.h).
+const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +109,12 @@ pub fn import(
             "The document's pictures are too large to import",
         ));
     }
+    if markdown.len() > MAX_DOCUMENT_BYTES {
+        return Err(ImportError::new(
+            "tooLarge",
+            "The imported note is larger than 16 MiB",
+        ));
+    }
 
     // An open folder is the destination; without one the note stays a draft tab, so its pictures
     // have to live inside the Markdown instead of a folder the note does not have yet.
@@ -156,6 +167,13 @@ pub fn import(
                 return Err(ImportError::new("rejected", error));
             }
         }
+    }
+    if markdown.len() > MAX_DOCUMENT_BYTES {
+        cleanup(workspace, asset_folder.as_deref());
+        return Err(ImportError::new(
+            "tooLarge",
+            "The imported note is larger than 16 MiB",
+        ));
     }
     if let Err(error) = core::write(&path, &markdown) {
         cleanup(workspace, asset_folder.as_deref());
@@ -309,21 +327,29 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
 /// `full.md` — in Markdown and raw HTML tables; the folder the application creates has a different
 /// name, so both the archived path and the bare file name are retargeted.
 fn rewrite_images(markdown: &str, folder: &str, images: &[PlacedImage]) -> String {
-    let mut rewritten = markdown.to_owned();
-    for image in images {
-        let target = format!("{folder}/{}", image.target);
-        let mut sources = vec![image.source.as_str(), image.base.as_str()];
-        if let Some(suffix) = image.suffix.as_deref() {
-            sources.push(suffix);
+    let replacements: Vec<(Vec<&str>, String)> = images
+        .iter()
+        .map(|image| {
+            let target = format!("{folder}/{}", image.target);
+            let mut sources = vec![image.source.as_str(), image.base.as_str()];
+            if let Some(suffix) = image.suffix.as_deref() {
+                sources.push(suffix);
+            }
+            (sources, target)
+        })
+        .collect();
+    crate::markdown::rewrite_outside_code(markdown, |segment| {
+        let mut rewritten = segment.to_owned();
+        for (sources, target) in &replacements {
+            for source in sources {
+                rewritten = rewritten
+                    .replace(&format!("]({source}"), &format!("]({target}"))
+                    .replace(&format!("src=\"{source}\""), &format!("src=\"{target}\""))
+                    .replace(&format!("src='{source}'"), &format!("src='{target}'"));
+            }
         }
-        for source in sources {
-            rewritten = rewritten
-                .replace(&format!("]({source}"), &format!("]({target}"))
-                .replace(&format!("src=\"{source}\""), &format!("src=\"{target}\""))
-                .replace(&format!("src='{source}'"), &format!("src='{target}'"));
-        }
-    }
-    rewritten
+        rewritten
+    })
 }
 
 /// A draft tab has no folder, so its pictures are embedded in the Markdown. The preview accepts
@@ -336,7 +362,7 @@ fn inline_images(markdown: &str, images: Vec<ArchiveImage>) -> Result<String, Im
             "The pictures are too large to keep in an unsaved draft; open a folder first",
         ));
     }
-    let mut rewritten = markdown.to_owned();
+    let mut replacements: Vec<(Vec<String>, String)> = Vec::new();
     for image in place_images(images) {
         let mime = match image
             .target
@@ -352,17 +378,36 @@ fn inline_images(markdown: &str, images: Vec<ArchiveImage>) -> Result<String, Im
             _ => "image/png",
         };
         let uri = format!("data:{mime};base64,{}", base64(&image.bytes));
-        let mut sources = vec![image.source.as_str(), image.base.as_str()];
-        if let Some(suffix) = image.suffix.as_deref() {
+        if uri.len() > MAX_INLINE_DATA_URI_BYTES {
+            return Err(ImportError::new(
+                "tooLarge",
+                "A picture is too large to keep in an unsaved draft; open a folder first",
+            ));
+        }
+        let mut sources = vec![image.source, image.base];
+        if let Some(suffix) = image.suffix {
             sources.push(suffix);
         }
         sources.sort_by_key(|source| std::cmp::Reverse(source.len()));
-        for source in sources {
-            rewritten = rewritten
-                .replace(&format!("]({source}"), &format!("]({uri}"))
-                .replace(&format!("src=\"{source}\""), &format!("src=\"{uri}\""))
-                .replace(&format!("src='{source}'"), &format!("src='{uri}'"));
+        replacements.push((sources, uri));
+    }
+    let rewritten = crate::markdown::rewrite_outside_code(markdown, |segment| {
+        let mut rewritten = segment.to_owned();
+        for (sources, uri) in &replacements {
+            for source in sources {
+                rewritten = rewritten
+                    .replace(&format!("]({source}"), &format!("]({uri}"))
+                    .replace(&format!("src=\"{source}\""), &format!("src=\"{uri}\""))
+                    .replace(&format!("src='{source}'"), &format!("src='{uri}'"));
+            }
         }
+        rewritten
+    });
+    if rewritten.len() > MAX_DOCUMENT_BYTES {
+        return Err(ImportError::new(
+            "tooLarge",
+            "The imported note is larger than 16 MiB; open a folder first",
+        ));
     }
     Ok(rewritten)
 }
@@ -420,7 +465,9 @@ fn title_of(path: &Path) -> String {
     let title: String = title.chars().take(MAX_TITLE).collect();
     let title = truncate_title(&title);
     if is_reserved_device_name(&title) {
-        return format!("{title}-import");
+        // A suffix does not help: Windows also treats `CON.foo-import` as the CON device.
+        // Prefix the whole name so the part before the first dot is no longer reserved.
+        return truncate_title(&format!("import-{title}"));
     }
     title
 }
@@ -575,6 +622,19 @@ mod tests {
     }
 
     #[test]
+    fn image_rewrites_keep_examples_inside_code() {
+        let images = place_images(vec![archive("images/a.png")]);
+        let markdown = "```md\n![](images/a.png)\n```\n\n`![](images/a.png)`\n\n![](images/a.png)\n<img src=\"images/a.png\">";
+        let rewritten = rewrite_images(markdown, "Note-images", &images);
+        assert!(
+            rewritten.starts_with("```md\n![](images/a.png)\n```\n\n`![](images/a.png)`\n\n"),
+            "{rewritten}"
+        );
+        assert!(rewritten.contains("![](Note-images/a.png)"));
+        assert!(rewritten.contains("src=\"Note-images/a.png\""));
+    }
+
+    #[test]
     fn flattens_flat_sibling_images_and_keeps_names_unique() {
         // MinerU has shipped `<hash>.jpg` directly beside full.md, not only under images/.
         let images = place_images(vec![
@@ -619,6 +679,23 @@ mod tests {
     }
 
     #[test]
+    fn refuses_inline_pictures_the_preview_would_reject() {
+        let mut image = archive("images/a.png");
+        image.bytes = vec![0u8; 9 * 1024 * 1024];
+        let error = inline_images("![](images/a.png)", vec![image]).unwrap_err();
+        assert_eq!(error.code, "tooLarge");
+    }
+
+    #[test]
+    fn refuses_a_draft_over_the_document_limit() {
+        let mut image = archive("images/a.png");
+        image.bytes = vec![0u8; 8 * 1024 * 1024];
+        let markdown = format!("{}\n\n![](images/a.png)", "x".repeat(6 * 1024 * 1024));
+        let error = inline_images(&markdown, vec![image]).unwrap_err();
+        assert_eq!(error.code, "tooLarge");
+    }
+
+    #[test]
     fn keeps_a_long_imported_title_within_the_name_limit() {
         // A CJK title is three bytes per character, so the old 120-character cap could exceed the
         // 255-byte name limit and the finished import failed when the note was created.
@@ -632,8 +709,12 @@ mod tests {
 
     #[test]
     fn refuses_windows_device_names_for_imported_titles() {
-        assert_eq!(title_of(Path::new("CON.pdf")), "CON-import");
-        assert_eq!(title_of(Path::new("lpt1.docx")), "lpt1-import");
+        assert_eq!(title_of(Path::new("CON.pdf")), "import-CON");
+        assert_eq!(title_of(Path::new("lpt1.docx")), "import-lpt1");
+        assert_eq!(title_of(Path::new("CON.foo.pdf")), "import-CON.foo");
+        assert!(!is_reserved_device_name(&title_of(Path::new(
+            "CON.foo.pdf"
+        ))));
         assert_eq!(title_of(Path::new("console.pdf")), "console");
         assert_eq!(title_of(Path::new("COM10.pdf")), "COM10");
     }

@@ -164,6 +164,10 @@ fn collect_media(
 /// Replaces every Markdown image destination whose file name came out of Pandoc with the flattened
 /// `images/<file>` name. Absolute and relative Pandoc destinations both end in that file name.
 fn retarget(markdown: &str, names: &HashMap<String, String>) -> String {
+    crate::markdown::rewrite_outside_code(markdown, |segment| retarget_segment(segment, names))
+}
+
+fn retarget_segment(markdown: &str, names: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(markdown.len());
     let mut rest = markdown;
     loop {
@@ -809,6 +813,18 @@ mod tests {
         );
         assert!(markdown.contains("![one](images/pic.png)"), "{markdown}");
         assert!(markdown.contains("![two](images/pic-2.png)"), "{markdown}");
+    }
+
+    #[test]
+    fn retarget_keeps_code_examples() {
+        let mut names = HashMap::new();
+        names.insert("pic.png".to_owned(), "images/pic.png".to_owned());
+        let markdown =
+            "```md\n![a](media/pic.png)\n```\n\n`![b](media/pic.png)`\n\n![c](media/pic.png)\n";
+        assert_eq!(
+            retarget(markdown, &names),
+            "```md\n![a](media/pic.png)\n```\n\n`![b](media/pic.png)`\n\n![c](images/pic.png)\n"
+        );
     }
 
     #[test]

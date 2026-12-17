@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useStat
 import './boot';
 import { createRoot } from 'react-dom/client';
 import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
-import { isolateHistory } from '@codemirror/commands';
+import { isolateHistory, redoDepth, undoDepth } from '@codemirror/commands';
 import { EditorState, Text, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -180,6 +180,9 @@ function App({ settings }: { settings: SettingsState }) {
   const reading = active.mode === 'reading';
   const currentFormat = formatState(active.state);
   const position = active.state.selection.main.head;
+  const hasSelection = !active.state.selection.main.empty;
+  const canUndo = !reading && undoDepth(active.state) > 0;
+  const canRedo = !reading && redoDepth(active.state) > 0;
   const document = active.state.doc;
   const line = document.lineAt(position);
   const fileId = active.file?.id;
@@ -221,6 +224,10 @@ function App({ settings }: { settings: SettingsState }) {
 
   // A different document has its own structure, so outline folds do not carry over.
   useEffect(() => { setCollapsedOutline(new Set()); }, [active]);
+
+  // The export flyout hangs off a disabled button when there is no document. Hovering must not
+  // leave it open, and later opening a document must not inherit the old open state.
+  useEffect(() => { if (welcome || working) setFileExportOpen(false); }, [welcome, working]);
 
   useLayoutEffect(() => {
     if (reading || !editorHost.current) return;
@@ -1048,7 +1055,7 @@ function App({ settings }: { settings: SettingsState }) {
         { id: 'exportPdf', text: text('exportPdf'), enabled: !working, action: () => void exportPdfRef.current() },
         { id: 'exportEpub', text: text('exportEpub'), enabled: !working, action: () => void exportMarkdownRef.current('epub') },
         { id: 'exportWord', text: text('exportWord'), enabled: !working, action: () => void exportMarkdownRef.current('word') },
-        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({ id: `${plugin.id}:${action.id}`, text: action.title, action: () => openPluginRef.current(plugin, action) })),
+        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({ id: `${plugin.id}:${action.id}`, text: action.title, enabled: !working && !active.welcome, action: () => openPluginRef.current(plugin, action) })),
       ] },
       { item: 'Separator' },
       { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => openSettings() },
@@ -1059,7 +1066,7 @@ function App({ settings }: { settings: SettingsState }) {
       for (const { label, level, shortcut, command } of section) {
         edit.push({
           text: text(label, level ? { level } : undefined),
-          enabled: !reading,
+          enabled: !reading && (label !== 'undo' || canUndo) && (label !== 'redo' || canRedo),
           accelerator: accelerator(shortcut),
           action: () => { const view = editor.current; if (view) { view.focus(); command(view); } },
         });
@@ -1083,7 +1090,7 @@ function App({ settings }: { settings: SettingsState }) {
       if (!disposed) setNativeMenu(false);
     });
     return () => { disposed = true; };
-  }, [language, folder, reading, active, working, inventory, welcome]);
+  }, [language, folder, reading, active, working, inventory, welcome, canUndo, canRedo]);
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
       if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open || window.document.querySelector('.plugin-dialog[open]')) return;
@@ -1145,23 +1152,24 @@ function App({ settings }: { settings: SettingsState }) {
               {pluginActions.filter(({ action }) => action.kind !== 'export').map(({ plugin, action }) =>
                 <button type="button" key={`${plugin.id}:${action.id}`} disabled={working || (action.kind !== 'import' && welcome)}
                   onClick={() => { close(); openPlugin(plugin, action); }}>{action.title}</button>)}
-              <div className="menu-submenu" data-open={fileExportOpen} onPointerLeave={() => setFileExportOpen(false)}>
-                <button type="button" disabled={working || welcome} aria-haspopup="menu" aria-expanded={fileExportOpen}
+              <div className="menu-submenu" data-disabled={working || welcome ? 'true' : undefined}
+                data-open={fileExportOpen && !working && !welcome} onPointerLeave={() => setFileExportOpen(false)}>
+                <button type="button" disabled={working || welcome} aria-haspopup="menu" aria-expanded={fileExportOpen && !working && !welcome}
                   onClick={() => setFileExportOpen((open) => !open)}>
                   <FileDown size={15} aria-hidden="true" />{t('export')}<ChevronRight size={14} aria-hidden="true" className="menu-submenu-arrow" />
                 </button>
                 <div className="menu-panel submenu-panel" role="menu" aria-label={t('export')}>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportPdf(); }}>
+                  <button type="button" disabled={working || welcome} onClick={() => { close(); void exportPdf(); }}>
                     <FileText size={15} aria-hidden="true" />{t('exportPdf')}
                   </button>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('epub'); }}>
+                  <button type="button" disabled={working || welcome} onClick={() => { close(); void exportMarkdown('epub'); }}>
                     <BookOpen size={15} aria-hidden="true" />{t('exportEpub')}
                   </button>
-                  <button type="button" disabled={working} onClick={() => { close(); void exportMarkdown('word'); }}>
+                  <button type="button" disabled={working || welcome} onClick={() => { close(); void exportMarkdown('word'); }}>
                     <FilePenLine size={15} aria-hidden="true" />{t('exportWord')}
                   </button>
                   {pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) =>
-                    <button type="button" key={`${plugin.id}:${action.id}`} disabled={working}
+                    <button type="button" key={`${plugin.id}:${action.id}`} disabled={working || welcome}
                       onClick={() => { close(); openPlugin(plugin, action); }}>{action.title}</button>)}
                 </div>
               </div>
@@ -1174,10 +1182,10 @@ function App({ settings }: { settings: SettingsState }) {
           <Menu className="edit-menu" label={t('editMenu')}>
             {(close) => <div className="menu-panel command-list" aria-label={t('editMenu')}>
               <div className="command-section">
-                <button type="button" disabled={working || reading} onClick={() => { close(); void copySelection(true); }}>
+                <button type="button" disabled={working || reading || !hasSelection} onClick={() => { close(); void copySelection(true); }}>
                   <Scissors size={15} aria-hidden="true" />{t('cut')}<kbd>{shortcutLabel('X')}</kbd>
                 </button>
-                <button type="button" disabled={working || reading} onClick={() => { close(); void copySelection(false); }}>
+                <button type="button" disabled={working || reading || !hasSelection} onClick={() => { close(); void copySelection(false); }}>
                   <Clipboard size={15} aria-hidden="true" />{t('copy')}<kbd>{shortcutLabel('C')}</kbd>
                 </button>
                 <button type="button" disabled={working || reading} onClick={() => { close(); void pasteClipboard(); }}>
@@ -1195,7 +1203,7 @@ function App({ settings }: { settings: SettingsState }) {
               </div>
               {editItems.map((section, index) => <div key={index} className="command-section">
                 {section.map(({ label, level, shortcut, command, icon: Icon }) => <button key={label + (level ?? '')} type="button"
-                  disabled={working || reading} onClick={() => {
+                  disabled={working || reading || (label === 'undo' && !canUndo) || (label === 'redo' && !canRedo)} onClick={() => {
                     close();
                     const view = editor.current;
                     if (view) { view.focus(); command(view); }

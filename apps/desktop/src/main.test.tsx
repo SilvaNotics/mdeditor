@@ -301,3 +301,34 @@ test('renders localized plugin option groups and keeps ungrouped options accessi
   expect(options.querySelector('fieldset option')?.textContent).toBe('单栏');
   expect(options.querySelector('input')?.labels?.[0]?.textContent).toBe('Other option');
 });
+
+test('file export stays closed without a document and edit commands follow selection', async () => {
+  await start();
+  const file = document.querySelector<HTMLElement>('.file-menu summary')!;
+  await act(async () => { file.click(); });
+  const submenu = document.querySelector<HTMLElement>('.file-menu .menu-submenu')!;
+  const exportTrigger = submenu.querySelector<HTMLButtonElement>(':scope > button')!;
+  expect(exportTrigger.disabled).toBe(true);
+  expect(submenu.dataset.disabled).toBe('true');
+  expect(submenu.dataset.open).toBe('false');
+  // The panel's own buttons must be inert as well, not just hidden by the stylesheet.
+  expect([...submenu.querySelectorAll<HTMLButtonElement>('.submenu-panel button')].every((button) => button.disabled)).toBe(true);
+
+  const edit = document.querySelector<HTMLElement>('.edit-menu summary')!;
+  await act(async () => { edit.click(); });
+  const command = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.edit-menu .command-list button')]
+    .find((button) => button.textContent?.includes(label));
+  expect(command('Copy')?.disabled).toBe(true);
+  expect(command('Cut')?.disabled).toBe(true);
+  expect(command('Undo')?.disabled).toBe(true);
+  expect(command('Redo')?.disabled).toBe(true);
+
+  await act(async () => {
+    view().dispatch({ changes: { from: 0, insert: 'selected text' }, selection: { anchor: 0, head: 8 } });
+  });
+  await settle();
+  expect(command('Copy')?.disabled).toBe(false);
+  expect(command('Cut')?.disabled).toBe(false);
+  expect(command('Undo')?.disabled).toBe(false);
+  expect(command('Redo')?.disabled).toBe(true);
+});

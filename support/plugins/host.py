@@ -143,12 +143,12 @@ def manifest(directory):
                         'Unknown or repeated field in option groups')
                 grouped.add(member)
     regular(directory / 'entry.py', MAX_TEXT)
-    require(data.get('browser', 'chromium') == 'chromium', 'Unsupported managed browser')
+    require(data.get('browser', 'chromium') == 'chromium', 'Unsupported browser requirement')
     project = (directory / 'pyproject.toml').is_file()
     lock = (directory / 'uv.lock').is_file()
     require(project == lock, 'Python dependencies require both pyproject.toml and uv.lock', 'environment-setup')
     require(not data.get('browser') or project,
-            'A managed browser requires pyproject.toml and uv.lock', 'environment-setup')
+            'A browser plugin requires pyproject.toml and uv.lock', 'environment-setup')
     return data
 
 
@@ -259,7 +259,7 @@ def environment_key(path, browser=None):
     project = path / 'pyproject.toml'
     lock = path / 'uv.lock'
     if not project.exists() and not lock.exists() and not project.is_symlink() and not lock.is_symlink():
-        require(not browser, 'A managed browser requires pyproject.toml and uv.lock', 'environment-setup')
+        require(not browser, 'A browser plugin requires pyproject.toml and uv.lock', 'environment-setup')
         return None
     project_content = regular(project, 4 * 1024 * 1024).read_bytes()
     lock_content = regular(lock, 8 * 1024 * 1024).read_bytes()
@@ -302,21 +302,6 @@ def setup_process(command, root, cancelled):
             raise PluginError(log.read().decode('utf-8', errors='replace').strip(), 'environment-setup')
 
 
-def system_chromium_available():
-    if os.name != 'nt':
-        return False
-    if any(shutil.which(name) for name in ('msedge', 'msedge.exe', 'chrome', 'chrome.exe')):
-        return True
-    roots = (os.environ.get('PROGRAMFILES(X86)'), os.environ.get('PROGRAMFILES'), os.environ.get('LOCALAPPDATA'))
-    candidates = []
-    for root in filter(None, roots):
-        candidates.extend((
-            Path(root) / 'Microsoft/Edge/Application/msedge.exe',
-            Path(root) / 'Google/Chrome/Application/chrome.exe',
-        ))
-    return any(path.is_file() for path in candidates)
-
-
 def plugin_python(root, path, data, cancelled=lambda: False, progress=lambda _: None):
     custom = path / '.python-path'
     if custom.is_file():
@@ -337,10 +322,9 @@ def plugin_python(root, path, data, cancelled=lambda: False, progress=lambda _: 
             shutil.rmtree(venv)
         setup_process([uv, '--no-config', 'sync', '--locked', '--no-default-groups', '--no-install-project',
                        '--no-build', '--project', path, '--python', sys.executable], root, cancelled)
-        if data.get('browser') == 'chromium' and not system_chromium_available():
-            with plugin_lock(root, 'managed-browser'):
-                setup_process([python, '-I', '-m', 'playwright', 'install', 'chromium', '--no-shell', '--no-remove'],
-                              root, cancelled)
+        # Browser plugins use the Chromium-compatible browser installed on the machine. Never
+        # download Playwright's private Chromium here: its CDN can stall at zero bytes and make
+        # first-time setup look hung. The plugin reports a missing system browser when it exports.
         atomic_text(stamp, key)
     except OSError as error:
         raise PluginError(str(error), 'environment-setup') from error

@@ -664,7 +664,10 @@ static bool substitute(CliVim *v, const char *command) {
         regerror(rc, &re, v->message, sizeof v->message);
         return true;
     }
-    snprintf(v->search, sizeof v->search, "%s", pattern);
+    // An empty pattern reuses the previous search. Writing it back would erase the very
+    // pattern this substitution just matched with.
+    if (*pattern)
+        snprintf(v->search, sizeof v->search, "%s", pattern);
     Substitution *sub = calloc(1, sizeof *sub);
     if (!sub) {
         regfree(&re);

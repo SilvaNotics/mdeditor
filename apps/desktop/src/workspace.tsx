@@ -421,7 +421,11 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
 
   // Files dragged in from the system file manager are copied into the folder under the pointer. The
   // position is in physical pixels, so it is divided by the device pixel ratio before the hit test.
-  // The listener outlives a render, so the copy goes through a ref that always names the newest one.
+  // The listener outlives a render, so both callbacks go through refs that always name the newest
+  // ones. The move path used to capture the first render's `moveEntry`, so a drop back into the
+  // tree rebased open tabs against the stale tab list that existed when the folder was opened.
+  const moveRef = useRef(moveEntry);
+  moveRef.current = moveEntry;
   const copyRef = useRef(copyInto);
   copyRef.current = copyInto;
   useEffect(() => {
@@ -445,7 +449,7 @@ export function FileTree({ folder, hidden, refresh, footer, resize, onNew, onPic
         const origin = dragOut.current;
         dragOut.current = null;
         if (origin && payload.paths.length === 1 && samePath(payload.paths[0]!, origin.path)) {
-          void moveEntry(origin.parts, target);
+          void moveRef.current(origin.parts, target);
           return;
         }
         void copyRef.current(payload.paths, target);

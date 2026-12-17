@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.4 — 2026-12-17
+
+- Keep a raw HTML checkbox inert unless it sits inside md4c's task list item, so clicking it can no
+  longer toggle another task.
+- Enforce the 16 MiB document and 12 MiB data-URL limits when an import embeds pictures in a draft,
+  and leave Markdown examples inside code spans and code blocks untouched while rewriting picture
+  references.
+- Import documents whose titles begin with a Windows device name, and allow a rename that only
+  changes letter case on case-insensitive file systems.
+- Use the current tab list when a file dragged out of the window is dropped back into the tree.
+- Disable Export with no document open, stop its flyout from opening on hover while disabled, and
+  disable Cut, Copy, Undo and Redo in the Edit menu when they cannot act.
+- Browser-based plugins now use the system Microsoft Edge or Google Chrome on every platform; the
+  plugin host no longer downloads a private Chromium. `:s//new/` in the terminal editor keeps the
+  previous search pattern for `n` and later substitutions.
+
 ## 0.7.3 — 2026-12-09
 
 - Reuse installed Edge or Chrome for document plugins on Windows instead of

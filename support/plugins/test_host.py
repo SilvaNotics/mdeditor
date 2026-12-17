@@ -100,8 +100,7 @@ class HostTests(unittest.TestCase):
             str(self.root / '.runtime' / 'cache'),
         )
 
-    @unittest.skipUnless(os.name == 'nt', 'Windows browser integration')
-    def test_windows_uses_system_edge_without_installing_managed_browser(self):
+    def test_browser_plugin_never_installs_a_managed_browser(self):
         spec = importlib.util.spec_from_file_location('host', HOST)
         host = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(host)
@@ -113,33 +112,12 @@ class HostTests(unittest.TestCase):
         (path / 'uv.lock').write_text('version = 1\nrevision = 3\nrequires-python = ">=3.10"\n', encoding='utf-8')
         runtime = self.root / '.runtime'
         runtime.mkdir()
-        (runtime / 'uv.exe').touch()
+        (runtime / ('uv.exe' if os.name == 'nt' else 'uv')).touch()
         commands = []
         with patch.object(host, 'setup_process', lambda command, root, cancelled: commands.append(command)):
             host.plugin_python(self.root, path, {'browser': 'chromium'})
         self.assertEqual(len(commands), 1)
         self.assertNotIn('install', commands[0])
-
-    @unittest.skipUnless(os.name == 'nt', 'Windows browser integration')
-    def test_windows_without_system_browser_uses_managed_chromium_fallback(self):
-        spec = importlib.util.spec_from_file_location('host', HOST)
-        host = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(host)
-        path = self.root / PLUGIN
-        path.mkdir(parents=True)
-        (path / 'pyproject.toml').write_text(
-            '[project]\nname = "fixture"\nversion = "1.0.0"\nrequires-python = ">=3.10"\ndependencies = []\n',
-            encoding='utf-8')
-        (path / 'uv.lock').write_text('version = 1\nrevision = 3\nrequires-python = ">=3.10"\n', encoding='utf-8')
-        runtime = self.root / '.runtime'
-        runtime.mkdir()
-        (runtime / 'uv.exe').touch()
-        commands = []
-        with patch.object(host, 'system_chromium_available', return_value=False, create=True), patch.object(
-                host, 'setup_process', lambda command, root, cancelled: commands.append(command)):
-            host.plugin_python(self.root, path, {'browser': 'chromium'})
-        self.assertEqual(len(commands), 2)
-        self.assertIn('install', commands[1])
 
     def test_discovery_disabled_until_enabled_and_all_three_actions(self):
         self.bundle()

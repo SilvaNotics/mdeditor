@@ -103,6 +103,15 @@ pub struct Documents {
     files: HashMap<u32, Document>,
 }
 
+/// True when two paths name the same existing entry. A rename that only changes case reaches
+/// the same file again on a case-insensitive file system.
+fn same_entry(left: &Path, right: &Path) -> bool {
+    matches!(
+        (fs::canonicalize(left), fs::canonicalize(right)),
+        (Ok(left), Ok(right)) if left == right
+    )
+}
+
 #[derive(Serialize)]
 pub struct DirectoryEntry {
     name: String,
@@ -230,10 +239,44 @@ impl Workspace {
         if !new_path.starts_with(&self.0) {
             return Err("Path is outside the workspace".into());
         }
-        if new_path.exists() {
+        let same = new_path.exists() && same_entry(&old_path, &new_path);
+        if new_path.exists() && !same {
             return Err(format!("'{new_name}' already exists"));
         }
-        core::rename(&old_path, &new_path)?;
+        if same && old_path != new_path {
+            // The exclusive rename used by the core treats the differently-cased destination as
+            // an existing entry on a case-insensitive file system. Move through a unique hidden
+            // sibling so only the spelling changes.
+            let mut temporary = None;
+            for attempt in 0..32 {
+                let candidate = parent.join(format!(
+                    ".mdeditor-rename-{}-{attempt}.tmp",
+                    std::process::id()
+                ));
+                if candidate.exists() {
+                    continue;
+                }
+                match core::rename(&old_path, &candidate) {
+                    Ok(()) => {
+                        temporary = Some(candidate);
+                        break;
+                    }
+                    Err(error) => {
+                        if candidate.exists() {
+                            continue;
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            let temporary = temporary.ok_or("Could not allocate a temporary rename name")?;
+            if let Err(error) = core::rename(&temporary, &new_path) {
+                let _ = core::rename(&temporary, &old_path);
+                return Err(error);
+            }
+        } else {
+            core::rename(&old_path, &new_path)?;
+        }
         Ok((old_path, new_path))
     }
 

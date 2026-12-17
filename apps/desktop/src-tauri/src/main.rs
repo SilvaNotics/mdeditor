@@ -7,6 +7,7 @@ mod epub;
 mod export;
 mod images;
 mod import;
+mod markdown;
 mod mineru;
 mod plugin_runtime;
 mod plugins;

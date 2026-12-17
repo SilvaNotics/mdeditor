@@ -363,6 +363,25 @@ test('a checkbox written as raw HTML cannot shift the task index', async () => {
   expect(toggled).toEqual([1]);
 });
 
+test('a raw checkbox inside a plain list item stays inert even with the renderer class', async () => {
+  const toggled: number[] = [];
+  const result = await buildPreview(
+    '<ul><li><input type="checkbox" class="task-list-item-checkbox"></li></ul>' +
+    '<ul><li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled> one</li></ul>',
+    null, signal(), diagrams, { onToggleTask: (index) => toggled.push(index) },
+  );
+  const boxes = [...result.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(boxes.map((box) => box.disabled)).toEqual([true, false]);
+  expect(result.querySelector('li.task-list-item')).toBeTruthy();
+  document.body.append(result);
+  try {
+    boxes[1]!.click();
+  } finally {
+    document.body.replaceChildren();
+  }
+  expect(toggled).toEqual([0]);
+});
+
 test('types an image by its bytes, so a misnamed screenshot still renders', async () => {
   const types: string[] = [];
   vi.stubGlobal('URL', class extends URL {
