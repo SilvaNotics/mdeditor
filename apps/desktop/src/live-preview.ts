@@ -270,10 +270,15 @@ export function liveDecorations(state: EditorState, render: RenderMarkup): Decor
     if (name === 'Link' || name === 'Autolink') {
       // An unresolved footnote is literal text, not an ordinary reference link.
       if (name === 'Link' && /^\[\^[^\]]+\]$/.test(state.sliceDoc(from, to))) return false;
-      // Ctrl/Cmd click opens it; the URL is only carried as data so the editor never navigates.
+      // The URL is only carried as data so the editor never navigates. A rendered link (its
+      // Markdown delimiters are hidden) opens on a plain click like the Reading preview; while
+      // the caret is on the line it is being edited and keeps the Ctrl/Cmd modifier.
       const target = name === 'Autolink' ? state.sliceDoc(from, to).replace(/^<|>$/g, '')
         : state.sliceDoc(node.getChild('URL')?.from ?? from, node.getChild('URL')?.to ?? from);
-      mark(from, to, 'link', target ? { 'data-href': target } : undefined);
+      const attributes: Record<string, string> = {};
+      if (target) attributes['data-href'] = target;
+      if (target && !active) attributes['data-rendered'] = 'true';
+      mark(from, to, 'link', target ? attributes : undefined);
       if (!active) {
         const delimiters = node.getChildren('LinkMark');
         const [opening, closing] = delimiters;

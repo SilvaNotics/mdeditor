@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.7.7 — 2026-12-19
+
+- Use Command only on macOS and Control only on Windows/Linux for application shortcuts.
+  Command/Ctrl+Shift+W closes the window instead of the active tab; Cmd+Q quits through the
+  save prompt, and the in-app macOS fallback menu now offers Quit when native menus are unavailable.
+  Shortcut hints in the in-app menus use clear plus-separated labels on every platform.
+- Release each macOS application menu after its replacement is installed, and close a newly created
+  menu when installation fails. Native menu items for document, plugin, edit and settings actions
+  are disabled while a Settings or plugin dialog is open, and export items stay disabled inside a
+  disabled submenu.
+
+## 0.7.6 — 2026-12-19
+
+- Include enabled plugin export actions in the editor's right-click Export submenu after PDF,
+  EPUB and Word. They follow the same working/welcome disabled rules, and the submenu itself
+  stays disabled while no document is open.
+
+## 0.7.5 — 2026-12-18
+
+- Open a rendered link in Live preview on a plain click while the caret is on another line.
+  Pressing the link no longer lets CodeMirror move the caret and expose its Markdown source
+  before the click fires. Links being edited on the caret's line keep Ctrl/Command-click, so
+  a plain click still places the caret.
+
 ## 0.7.4 — 2026-12-17
 
 - Keep a raw HTML checkbox inert unless it sits inside md4c's task list item, so clicking it can no

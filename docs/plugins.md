@@ -9,7 +9,8 @@ a Chromium-compatible browser already installed on the machine: Microsoft Edge o
 MDEditor does not download a separate Chromium. The first setup needs internet access for those
 Python dependencies and can take several minutes. Use **Manage →
 Repair environment** to retry setup. Earlier per-plugin Python overrides can be cleared with
-**Use managed environment**. Enabled actions appear in **File** or **File → Export**.
+**Use managed environment**. Enabled actions appear in **File** or **File → Export**. Plugin
+export actions also appear in the editor's right-click **Export** submenu after PDF, EPUB and Word.
 
 Plugins run with your user permissions. Enable code from a source you trust. Updates must be
 enabled again. Remove and replace operations refuse a busy plugin. Plugins, their virtual
@@ -96,7 +97,14 @@ order. Groups, options and choice items can supply `labels` such as `{ "zh": "�
 The desktop uses an exact locale match or falls back to `label`. Grouping and translation leave
 option IDs and values unchanged. An absent option without a default is omitted. `prepare: true` lets the
 plugin supply defaults for a particular input. For PDF export, `preview: true` opts in to the page
-viewer. Markdown translations, custom web UI, and native editor hooks are outside protocol v1.
+viewer.
+
+Within protocol v1 a plugin controls its actions, localized option forms, progress, warnings,
+preview pages and output files. It does not contribute arbitrary web views, toolbar or menu
+layout, shortcuts, theme overrides, native editor hooks or commands in other parts of MDEditor:
+the host places enabled import and transform actions in **File**, and export actions in
+**File → Export** and the editor's right-click **Export** submenu. Custom web UI and native editor
+hooks would require a separate protocol version or extension.
 
 ### Process and messages
 

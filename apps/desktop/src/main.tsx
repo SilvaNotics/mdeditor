@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
 import './boot';
 import { createRoot } from 'react-dom/client';
-import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Quote, Save, Scissors, Settings, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
+import { Bold, BookOpen, Check, ChevronRight, CircleAlert, Clipboard, ClipboardPaste, Code2, CodeXml, FileCode2, FileDown, FilePenLine, FilePlus2, FileText, FileUp, FolderMinus, FolderOpen, Heading1, Heading2, Heading3, Highlighter, Image, Italic, Link2, List, ListOrdered, ListTodo, ListTree, Minus, NotebookPen, PanelLeft, PenLine, Plus, Power, Quote, Save, Scissors, Settings, Strikethrough, Table2, TextSelect, X } from 'lucide-react';
 import { isolateHistory, redoDepth, undoDepth } from '@codemirror/commands';
 import { EditorState, Text, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -16,7 +16,7 @@ import { linkTarget } from './external-link';
 import { taskToggle } from './tasks';
 import { PreviewQueue } from './preview-queue';
 import { createDiagramRenderer } from './diagrams';
-import { accelerator, setAppMenu, type MenuEntry } from './app-menu';
+import { accelerator, appHotkey, setAppMenu, type MenuEntry } from './app-menu';
 import { nativeChrome, WindowControls, WindowResizers, windowDrag } from './window-chrome';
 import { displayName, FileTree, workspaceParts, type FileInfo, type Folder, type MutationResult, type OpenedFile } from './workspace';
 import { foldsChanged, foldsOf, parseSession, restoreFolds, type Session, type SessionFolds } from './session';
@@ -772,10 +772,14 @@ function App({ settings }: { settings: SettingsState }) {
       ],
     },
     {
-      kind: 'submenu', label: t('export'), icon: FileDown, disabled: working, items: [
-        { label: t('exportPdf'), icon: FileText, onSelect: () => void exportPdf() },
-        { label: t('exportEpub'), icon: BookOpen, onSelect: () => void exportMarkdown('epub') },
-        { label: t('exportWord'), icon: FilePenLine, onSelect: () => void exportMarkdown('word') },
+      kind: 'submenu', label: t('export'), icon: FileDown, disabled: working || welcome, items: [
+        { label: t('exportPdf'), icon: FileText, disabled: working || welcome, onSelect: () => void exportPdf() },
+        { label: t('exportEpub'), icon: BookOpen, disabled: working || welcome, onSelect: () => void exportMarkdown('epub') },
+        { label: t('exportWord'), icon: FilePenLine, disabled: working || welcome, onSelect: () => void exportMarkdown('word') },
+        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({
+          label: action.title, icon: FileDown, disabled: working || welcome || Boolean(pluginSelection),
+          onSelect: () => openPlugin(plugin, action),
+        })),
       ],
     },
   ] : [];
@@ -982,10 +986,21 @@ function App({ settings }: { settings: SettingsState }) {
       void invoke('open_external', { url }).catch((error) => setFileError(String(error)));
     };
     const linkIn = (target: EventTarget | null) => target instanceof Element ? target.closest('a[data-href]') : null;
-    // A native press inside contenteditable moves its selection before click. That would expose
-    // the footnote's source and remove the link before the release can activate it.
+    // A press inside CodeMirror moves its selection before click. A rendered live-preview link
+    // would turn back into Markdown source and a footnote would expose its source, so both keep
+    // the DOM and their click until release instead of letting the editor take the press.
     const mousedown = (event: MouseEvent) => {
-      if (event.button === 0 && event.target instanceof Element && event.target.closest('a[data-footnote-target]')) event.preventDefault();
+      if (event.button !== 0 || !(event.target instanceof Element)) return;
+      if (event.target.closest('a[data-footnote-target]')) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      const live = event.target.closest<HTMLElement>('.live-link[data-rendered="true"][data-href]');
+      if (live && linkTarget(live.getAttribute('data-href'))) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     };
     const footnote = (target: EventTarget | null) => {
       const anchor = target instanceof Element ? target.closest<HTMLElement>('a[data-footnote-target]') : null;
@@ -997,7 +1012,8 @@ function App({ settings }: { settings: SettingsState }) {
       return true;
     };
     // A rendered link is a finished element, so a plain click opens it. Links still being edited in
-    // live preview are `.live-link` spans in the text, and those keep the modifier.
+    // live preview are `.live-link` spans in the text without data-rendered; those keep the
+    // modifier so a plain click can still place the caret inside them.
     const click = (event: MouseEvent) => {
       if (footnote(event.target)) { event.preventDefault(); return; }
       const anchor = linkIn(event.target);
@@ -1006,8 +1022,14 @@ function App({ settings }: { settings: SettingsState }) {
         open(linkTarget(anchor.getAttribute('data-href')));
         return;
       }
-      const live = event.target instanceof Element ? event.target.closest('.live-link[data-href]') : null;
-      if (live && (event.ctrlKey || event.metaKey)) { event.preventDefault(); open(linkTarget(live.getAttribute('data-href'))); }
+      const live = event.target instanceof Element ? event.target.closest<HTMLElement>('.live-link[data-href]') : null;
+      if (!live) return;
+      const url = linkTarget(live.getAttribute('data-href'));
+      if (url && (event.ctrlKey || event.metaKey || live.dataset.rendered === 'true')) {
+        event.preventDefault();
+        event.stopPropagation();
+        open(url);
+      }
     };
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Enter' && footnote(event.target)) { event.preventDefault(); return; }
@@ -1037,28 +1059,31 @@ function App({ settings }: { settings: SettingsState }) {
     if (!nativeChrome) return;
     const text = translateRef.current;
     let disposed = false;
+    // A modal page dialog owns input while it is open. The macOS system menu bar stays reachable
+    // even when an HTML <dialog> is modal, so its actions need the same guard as in-page controls.
+    const modal = settingsOpen || Boolean(pluginSelection);
     const file: MenuEntry[] = [
-      { id: 'new', text: text('newNote'), accelerator: 'CmdOrCtrl+N', action: () => performRef.current('new') },
-      { id: 'open', text: `${text('openFile')}…`, accelerator: 'CmdOrCtrl+O', action: () => performRef.current('open') },
-      { id: 'folder', text: `${text('openFolder')}…`, accelerator: 'CmdOrCtrl+Shift+O', action: () => performRef.current('folder') },
-      { id: 'closeFolder', text: text('closeFolder'), enabled: folder !== null, action: () => performRef.current('closeFolder') },
-      { id: 'closeTab', text: text('closeTab', { name: localName(active) }), accelerator: 'CmdOrCtrl+W', action: () => performRef.current('closeTab') },
+      { id: 'new', text: text('newNote'), accelerator: 'CmdOrCtrl+N', enabled: !modal && !working, action: () => performRef.current('new') },
+      { id: 'open', text: `${text('openFile')}…`, accelerator: 'CmdOrCtrl+O', enabled: !modal && !working, action: () => performRef.current('open') },
+      { id: 'folder', text: `${text('openFolder')}…`, accelerator: 'CmdOrCtrl+Shift+O', enabled: !modal && !working, action: () => performRef.current('folder') },
+      { id: 'closeFolder', text: text('closeFolder'), enabled: !modal && !working && folder !== null, action: () => performRef.current('closeFolder') },
+      { id: 'closeTab', text: text('closeTab', { name: localName(active) }), accelerator: 'CmdOrCtrl+W', enabled: !modal && !working, action: () => performRef.current('closeTab') },
       { item: 'Separator' },
-      { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', action: () => performRef.current('save') },
-      { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', action: () => performRef.current('saveAs') },
+      { id: 'save', text: text('save'), accelerator: 'CmdOrCtrl+S', enabled: !modal && !working, action: () => performRef.current('save') },
+      { id: 'saveAs', text: text('saveAs'), accelerator: 'CmdOrCtrl+Shift+S', enabled: !modal && !working, action: () => performRef.current('saveAs') },
       { item: 'Separator' },
-      { id: 'import', text: text('importMenu'), action: () => void importRef.current() },
+      { id: 'import', text: text('importMenu'), enabled: !modal && !working, action: () => void importRef.current() },
       ...pluginActions.filter(({ action }) => action.kind !== 'export').map(({ plugin, action }) => ({
-        id: `${plugin.id}:${action.id}`, text: action.title, enabled: !working && (action.kind === 'import' || !active.welcome), action: () => openPluginRef.current(plugin, action),
+        id: `${plugin.id}:${action.id}`, text: action.title, enabled: !modal && !working && (action.kind === 'import' || !active.welcome), action: () => openPluginRef.current(plugin, action),
       })),
-      { text: text('export'), enabled: !active.welcome && !working, items: [
-        { id: 'exportPdf', text: text('exportPdf'), enabled: !working, action: () => void exportPdfRef.current() },
-        { id: 'exportEpub', text: text('exportEpub'), enabled: !working, action: () => void exportMarkdownRef.current('epub') },
-        { id: 'exportWord', text: text('exportWord'), enabled: !working, action: () => void exportMarkdownRef.current('word') },
-        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({ id: `${plugin.id}:${action.id}`, text: action.title, enabled: !working && !active.welcome, action: () => openPluginRef.current(plugin, action) })),
+      { text: text('export'), enabled: !modal && !active.welcome && !working, items: [
+        { id: 'exportPdf', text: text('exportPdf'), enabled: !modal && !working && !active.welcome, action: () => void exportPdfRef.current() },
+        { id: 'exportEpub', text: text('exportEpub'), enabled: !modal && !working && !active.welcome, action: () => void exportMarkdownRef.current('epub') },
+        { id: 'exportWord', text: text('exportWord'), enabled: !modal && !working && !active.welcome, action: () => void exportMarkdownRef.current('word') },
+        ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({ id: `${plugin.id}:${action.id}`, text: action.title, enabled: !modal && !working && !active.welcome, action: () => openPluginRef.current(plugin, action) })),
       ] },
       { item: 'Separator' },
-      { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', action: () => openSettings() },
+      { id: 'settings', text: text('settings'), accelerator: 'CmdOrCtrl+,', enabled: !modal && !working, action: () => openSettings() },
     ];
     const edit: MenuEntry[] = [];
     for (const section of editItems) {
@@ -1066,7 +1091,7 @@ function App({ settings }: { settings: SettingsState }) {
       for (const { label, level, shortcut, command } of section) {
         edit.push({
           text: text(label, level ? { level } : undefined),
-          enabled: !reading && (label !== 'undo' || canUndo) && (label !== 'redo' || canRedo),
+          enabled: !modal && !working && !reading && (label !== 'undo' || canUndo) && (label !== 'redo' || canRedo),
           accelerator: accelerator(shortcut),
           action: () => { const view = editor.current; if (view) { view.focus(); command(view); } },
         });
@@ -1090,22 +1115,18 @@ function App({ settings }: { settings: SettingsState }) {
       if (!disposed) setNativeMenu(false);
     });
     return () => { disposed = true; };
-  }, [language, folder, reading, active, working, inventory, welcome, canUndo, canRedo]);
+  }, [language, folder, reading, active, working, inventory, welcome, canUndo, canRedo, settingsOpen, pluginSelection]);
+  const workingRef = useRef(working);
+  workingRef.current = working;
   useEffect(() => {
     const hotkey = (event: KeyboardEvent) => {
-      if ((!event.metaKey && !event.ctrlKey) || event.altKey || prompt.current?.open || settingsDialog.current?.open || window.document.querySelector('.plugin-dialog[open]')) return;
-      const key = event.key.toLowerCase();
-      if (key === ',') {
-        event.preventDefault();
-        openSettings();
-        return;
-      }
-      const action = key === 's' ? (event.shiftKey ? 'saveAs' : 'save')
-        : key === 'o' ? (event.shiftKey ? 'folder' : 'open') : key === 'n' ? 'new' : key === 'w' ? 'closeTab' : null;
-      if (action) {
-        event.preventDefault();
-        void performRef.current(action);
-      }
+      if (prompt.current?.open || settingsDialog.current?.open || window.document.querySelector('.plugin-dialog[open]')) return;
+      const action = appHotkey(event, nativeChrome);
+      if (!action) return;
+      event.preventDefault();
+      if (workingRef.current) return;
+      if (action === 'settings') openSettings();
+      else void performRef.current(action);
     };
     window.addEventListener('keydown', hotkey);
     let disposed = false;
@@ -1177,6 +1198,14 @@ function App({ settings }: { settings: SettingsState }) {
               <button type="button" disabled={working} onClick={() => { close(); openSettings(); }}>
                 <Settings size={15} aria-hidden="true" />{t('settings')}<kbd>{shortcutLabel(',')}</kbd>
               </button>
+              {nativeChrome && <>
+                <hr />
+                {/* Only seen when the macOS native menu could not be installed. Without this the
+                    fallback had no way to quit: closing the window hides it, it does not exit. */}
+                <button type="button" disabled={working} onClick={() => { close(); void perform('quit'); }}>
+                  <Power size={15} aria-hidden="true" />{t('quit')}<kbd>{shortcutLabel('Q')}</kbd>
+                </button>
+              </>}
             </div>}
           </Menu>
           <Menu className="edit-menu" label={t('editMenu')}>
@@ -1389,7 +1418,10 @@ function App({ settings }: { settings: SettingsState }) {
 }
 
 function shortcutLabel(key: string) {
-  return `${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} ${key}`;
+  const parts = key.split(' ');
+  const shifted = parts[0] === '⇧';
+  const value = shifted ? parts.slice(1).join(' ') : key;
+  return [navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl', ...(shifted ? ['Shift'] : []), value].join('+');
 }
 
 function Root() {

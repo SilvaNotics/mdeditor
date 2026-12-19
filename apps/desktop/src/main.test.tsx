@@ -302,6 +302,114 @@ test('renders localized plugin option groups and keeps ungrouped options accessi
   expect(options.querySelector('input')?.labels?.[0]?.textContent).toBe('Other option');
 });
 
+test('opens a rendered Reading link on a plain click', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  const opened: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_settings') return settings(false, 'reading');
+    if (command === 'load_session') return JSON.stringify({ version: 1, folder: null, tabs: ['/notes/remembered.md'], active: 0, expanded: [], folds: {} });
+    if (command === 'open_path') return { file: { id: 2, name: 'remembered.md', path: '/notes/remembered.md' }, text: '[link](https://example.com)' };
+    if (command === 'render_markdown') return '<p><a href="https://example.com">link</a></p>';
+    if (command === 'open_external') { opened.push((args as { url: string }).url); return; }
+    return original(command, args);
+  });
+  await start();
+  await until(() => !!document.querySelector('article.reading a[data-href]'));
+  const link = document.querySelector<HTMLAnchorElement>('article.reading a[data-href]')!;
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => { link.dispatchEvent(event); });
+  expect(event.defaultPrevented).toBe(true);
+  expect(opened).toEqual(['https://example.com']);
+});
+
+test('opens a rendered Live preview link on a plain click and keeps the modifier while editing', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  const opened: string[] = [];
+  const text = '# Heading\n\nSee [link](https://example.com) here.\n\nEnd';
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'load_settings') return settings(false, 'live');
+    if (command === 'load_session') return JSON.stringify({ version: 1, folder: null, tabs: ['/notes/remembered.md'], active: 0, expanded: [], folds: {} });
+    if (command === 'open_path') return { file: { id: 2, name: 'remembered.md', path: '/notes/remembered.md' }, text };
+    if (command === 'render_markdown') return '<p>See <a href="https://example.com">link</a> here.</p>';
+    if (command === 'open_external') { opened.push((args as { url: string }).url); return; }
+    return original(command, args);
+  });
+  await start();
+  await until(() => !!document.querySelector('.cm-content .live-link[data-rendered="true"][data-href]'));
+  const rendered = document.querySelector<HTMLElement>('.cm-content .live-link[data-rendered="true"][data-href]')!;
+  const before = view().state.selection.main.head;
+  const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => { rendered.dispatchEvent(down); });
+  expect(down.defaultPrevented).toBe(true);
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => { rendered.dispatchEvent(click); });
+  expect(opened).toEqual(['https://example.com']);
+  expect(view().state.selection.main.head).toBe(before);
+
+  const linkAt = text.indexOf('link');
+  await act(async () => { view().dispatch({ selection: { anchor: linkAt } }); });
+  await settle();
+  let editing: HTMLElement | null = null;
+  await until(() => {
+    editing = document.querySelector<HTMLElement>('.cm-content .live-link[data-href]');
+    return !!editing && editing.dataset.rendered === undefined;
+  });
+  const plain = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+  await act(async () => { editing!.dispatchEvent(plain); });
+  expect(opened).toEqual(['https://example.com']);
+  const modified = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true });
+  await act(async () => { editing!.dispatchEvent(modified); });
+  expect(opened).toEqual(['https://example.com', 'https://example.com']);
+});
+
+test('lists plugin PDF exports in File Export and the editor context Export with disabled state', async () => {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'plugin_manage') return { errors: [], plugins: [{ enabled: true, manifest: {
+      id: 'io.mdeditor.paper-pdf', name: 'Paper PDF', version: '1.0.0',
+      actions: [{ id: 'export', kind: 'export', extension: 'pdf', title: 'Paper PDF' }],
+    } }] };
+    if (command === 'plugin_open') return 0;
+    return original(command, args);
+  });
+  await start();
+  const file = document.querySelector<HTMLElement>('.file-menu summary')!;
+  await act(async () => { file.click(); });
+  await until(() => [...document.querySelectorAll('.file-menu .submenu-panel button')].some((button) => button.textContent?.trim() === 'Paper PDF'));
+  const submenu = document.querySelector<HTMLElement>('.file-menu .menu-submenu')!;
+  const pluginButton = () => [...submenu.querySelectorAll<HTMLButtonElement>('.submenu-panel button')]
+    .find((button) => button.textContent?.trim() === 'Paper PDF')!;
+  expect(pluginButton().disabled).toBe(true);
+
+  const content = document.querySelector('.cm-content')!;
+  await act(async () => { content.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })); });
+  await until(() => !!document.querySelector('.editor-context-menu'));
+  const welcomeExport = [...document.querySelectorAll<HTMLButtonElement>('.editor-context-menu .context-submenu-trigger')]
+    .find((button) => button.textContent?.includes('Export'))!;
+  expect(welcomeExport.disabled).toBe(true);
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+  await until(() => !document.querySelector('.editor-context-menu'));
+
+  await act(async () => { view().dispatch({ changes: { from: 0, insert: 'Text' } }); });
+  await settle();
+  expect(pluginButton().disabled).toBe(false);
+
+  const contextEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+  await act(async () => { content.dispatchEvent(contextEvent); });
+  await until(() => !!document.querySelector('.editor-context-menu'));
+  const exportTrigger = [...document.querySelectorAll<HTMLButtonElement>('.editor-context-menu .context-submenu-trigger')]
+    .find((button) => button.textContent?.includes('Export'))!;
+  expect(exportTrigger).toBeTruthy();
+  await act(async () => { exportTrigger.click(); });
+  await until(() => !!document.querySelector('.editor-context-menu .context-panel'));
+  const contextButtons = [...document.querySelectorAll<HTMLButtonElement>('.editor-context-menu .context-panel button')];
+  expect(contextButtons.map((button) => button.textContent?.trim()))
+    .toEqual(['PDF', 'EPUB', 'Word', 'Paper PDF']);
+  expect(contextButtons.every((button) => !button.disabled)).toBe(true);
+  await act(async () => { contextButtons.find((button) => button.textContent?.trim() === 'Paper PDF')!.click(); });
+  await until(() => !!document.querySelector('dialog.plugin-dialog'));
+});
+
 test('file export stays closed without a document and edit commands follow selection', async () => {
   await start();
   const file = document.querySelector<HTMLElement>('.file-menu summary')!;

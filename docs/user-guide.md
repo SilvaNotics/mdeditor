@@ -145,6 +145,7 @@ plain text in `settings.json`, readable only by your user account on macOS and L
 | Save | Ctrl/⌘+S |
 | Save as | Ctrl/⌘+Shift+S |
 | Close tab | Ctrl/⌘+W |
+| Close window | Ctrl/⌘+Shift+W |
 | Settings | Ctrl/⌘+, |
 | Undo / redo | Ctrl/⌘+Z / Ctrl/⌘+Shift+Z |
 | Find and replace | Ctrl/⌘+F |
@@ -152,9 +153,11 @@ plain text in `settings.json`, readable only by your user account on macOS and L
 | Italic | Ctrl/⌘+I |
 | Link | Ctrl/⌘+K |
 
-On macOS, **Quit** is in the application menu or ⌘+Q. Closing the window (the red button or
-⌘+Shift+W) saves and hides the app; clicking its Dock icon brings the window back. On Windows and
-Linux, closing the window ends the process.
+On macOS, use Command for these shortcuts; on Windows and Linux use Control. **Quit MDEditor** is
+in the application menu or ⌘+Q on macOS. If the macOS native menu cannot be installed, the in-app
+File menu supplies Quit instead. Closing the window (the red button or Ctrl/⌘+Shift+W) saves and
+hides the app on macOS; clicking its Dock icon brings the window back. On Windows and Linux,
+Ctrl+Shift+W and the window's close button end the process after saving.
 
 ## Markdown support
 
@@ -190,6 +193,8 @@ As** changes the base directory for images.
 
 Links open in the system browser, and only for `http`, `https`, and `mailto`. A rendered link opens on
 a single click; in Markdown source, use Ctrl/⌘-click so a plain click can still place the cursor.
+In Live preview, a link whose line is not being edited opens on a plain click; once the caret is on
+that line, Ctrl/⌘-click opens it and a plain click places the caret.
 
 The editor preserves an existing UTF-8 BOM and uniform CRLF line endings. New documents and documents
 with mixed line endings save with LF.
@@ -316,5 +321,5 @@ commands. `cat` deliberately writes the original bytes unchanged. Native Windows
 ### Document plugins
 
 Open **Settings → Plugins**, install a local ZIP and enable it. The editor downloads a private
-runtime and required dependencies on first use. Enabled plugins appear in **File** or **File → Export**. See the [plugin guide](plugins.md) for desktop and
+runtime and required dependencies on first use. Enabled plugins appear in **File**, **File → Export**, and the editor's right-click **Export** submenu. See the [plugin guide](plugins.md) for desktop and
 CLI usage and the developer protocol.

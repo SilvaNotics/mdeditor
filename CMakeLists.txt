@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(mdeditor VERSION 0.7.4 LANGUAGES C)
+project(mdeditor VERSION 0.7.7 LANGUAGES C)
 
 include(FetchContent)
 include(GNUInstallDirs)
