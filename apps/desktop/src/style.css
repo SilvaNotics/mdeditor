@@ -389,7 +389,7 @@ kbd { color: var(--muted); font-family: inherit; font-size: .68rem; margin-inlin
 .context-menu.editor-context-menu .context-submenu-trigger:hover:not(:disabled),
 .context-menu.editor-context-menu .context-item:hover:not(:disabled) { background: var(--hover); }
 .editor-context-menu hr { height: 0; margin: .28rem .15rem; border: 0; border-top: 1px solid var(--border); }
-.context-icon { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; color: var(--muted); }
+.context-icon, .menu-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 15px; color: var(--muted); }
 .context-arrow { margin-inline-start: auto; color: var(--muted); }
 .context-menu.editor-context-menu kbd { margin-inline-start: auto; color: var(--muted); font-size: .78em; }
 

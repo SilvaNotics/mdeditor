@@ -425,6 +425,8 @@ test's Tauri mock.
   of options, preview pages) but cannot contribute arbitrary web UI, hooks or reorder the app's own
   chrome. The host places enabled import/transform actions in File and export actions in File → Export
   and the context Export submenu. Do not describe that protocol as an arbitrary UI extension API.
+  Plugin export actions draw no icon in either Export menu; both reserve the 15px icon column with
+  `.menu-icon` or `.context-icon` so their labels align with the built-in PDF/EPUB/Word rows.
 
 ## Definition of done
 

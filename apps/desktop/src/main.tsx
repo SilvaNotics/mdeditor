@@ -777,7 +777,7 @@ function App({ settings }: { settings: SettingsState }) {
         { label: t('exportEpub'), icon: BookOpen, disabled: working || welcome, onSelect: () => void exportMarkdown('epub') },
         { label: t('exportWord'), icon: FilePenLine, disabled: working || welcome, onSelect: () => void exportMarkdown('word') },
         ...pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) => ({
-          label: action.title, icon: FileDown, disabled: working || welcome || Boolean(pluginSelection),
+          label: action.title, disabled: working || welcome || Boolean(pluginSelection),
           onSelect: () => openPlugin(plugin, action),
         })),
       ],
@@ -1191,7 +1191,9 @@ function App({ settings }: { settings: SettingsState }) {
                   </button>
                   {pluginActions.filter(({ action }) => action.kind === 'export').map(({ plugin, action }) =>
                     <button type="button" key={`${plugin.id}:${action.id}`} disabled={working || welcome}
-                      onClick={() => { close(); openPlugin(plugin, action); }}>{action.title}</button>)}
+                      onClick={() => { close(); openPlugin(plugin, action); }}>
+                      <span className="menu-icon" aria-hidden="true" />{action.title}
+                    </button>)}
                 </div>
               </div>
               <hr />

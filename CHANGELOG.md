@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.8 — 2026-12-19
+
+- Draw no icon for plugin export actions in the editor's right-click Export submenu, matching the
+  File menu's Export flyout; both reserve the icon column so Paper PDF aligns with other exports.
+- Paper PDF 0.2.7 fixes printed layout and images: CJK closing punctuation stays attached only to
+  the single inline formula or code span immediately before it, instead of wrapping whole
+  paragraphs in one nowrap span that overran columns, covered images and overprinted lines.
+  Optional row spacing such as `\\[2pt]` in `cases` formulas now prints clean rows without
+  literal spacing text.
+
 ## 0.7.7 — 2026-12-19
 
 - Use Command only on macOS and Control only on Windows/Linux for application shortcuts.

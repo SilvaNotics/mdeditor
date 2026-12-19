@@ -380,6 +380,9 @@ test('lists plugin PDF exports in File Export and the editor context Export with
   const pluginButton = () => [...submenu.querySelectorAll<HTMLButtonElement>('.submenu-panel button')]
     .find((button) => button.textContent?.trim() === 'Paper PDF')!;
   expect(pluginButton().disabled).toBe(true);
+  // Plugin exports keep their label aligned with the built-in icons without drawing an icon.
+  expect(pluginButton().querySelector('svg')).toBeNull();
+  expect(pluginButton().querySelector('.menu-icon')).not.toBeNull();
 
   const content = document.querySelector('.cm-content')!;
   await act(async () => { content.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })); });
@@ -406,7 +409,10 @@ test('lists plugin PDF exports in File Export and the editor context Export with
   expect(contextButtons.map((button) => button.textContent?.trim()))
     .toEqual(['PDF', 'EPUB', 'Word', 'Paper PDF']);
   expect(contextButtons.every((button) => !button.disabled)).toBe(true);
-  await act(async () => { contextButtons.find((button) => button.textContent?.trim() === 'Paper PDF')!.click(); });
+  const contextPlugin = contextButtons.find((button) => button.textContent?.trim() === 'Paper PDF')!;
+  expect(contextPlugin.querySelector('svg')).toBeNull();
+  expect(contextPlugin.querySelector('.context-icon')).not.toBeNull();
+  await act(async () => { contextPlugin.click(); });
   await until(() => !!document.querySelector('dialog.plugin-dialog'));
 });
 
