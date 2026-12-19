@@ -259,13 +259,17 @@ pub async fn plugin_open(app: AppHandle, request: Open) -> Result<Option<u32>, S
             if std::io::copy(&mut std::io::Read::take(&mut reader, MAX_INPUT + 1), &mut target).map_err(message)? > MAX_INPUT {
                 return Err("Input file is too large".into());
             }
-            (source.file_name().unwrap_or_default().to_string_lossy().into_owned(), source.parent().map(Path::to_owned))
+            let name = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let source_dir = source.parent().map(|dir| PathBuf::from(crate::documents::display_path(dir)));
+            (name, source_dir)
         } else {
             let text = request.text.ok_or("A document is required for this action")?;
             if text.len() > MAX_TEXT { return Err("This document is too large for the plugin host".into()); }
             fs::write(&input, text).map_err(message)?;
             let source = request.file.map(|id| {
-                app.state::<OpenDocuments>().lock().map_err(message)?.path(id).map(Path::to_owned)
+                let documents = app.state::<OpenDocuments>();
+                let documents = documents.lock().map_err(message)?;
+                documents.path(id).map(|path| PathBuf::from(crate::documents::display_path(path)))
             }).transpose()?;
             (request.name, source.and_then(|path| path.parent().map(Path::to_owned)))
         };

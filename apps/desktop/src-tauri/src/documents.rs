@@ -431,15 +431,28 @@ impl Document {
     }
 }
 
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let value = path.to_string_lossy();
     #[cfg(windows)]
     {
-        if let Some(unc) = value.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{unc}");
+        if value
+            .as_bytes()
+            .get(..8)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(br"\\?\UNC\"))
+        {
+            return format!(r"\\{}", &value[8..]);
         }
         if let Some(normal) = value.strip_prefix(r"\\?\") {
-            return normal.to_owned();
+            // A volume GUID or another non-drive namespace has no plain Win32 spelling. Leave it
+            // verbatim rather than turning it into a relative name.
+            let bytes = normal.as_bytes();
+            if bytes.len() >= 3
+                && bytes[0].is_ascii_alphabetic()
+                && bytes[1] == b':'
+                && bytes[2] == b'\\'
+            {
+                return normal.to_owned();
+            }
         }
     }
     value.into_owned()
@@ -808,6 +821,25 @@ mod tests {
         assert!(result.is_err());
         assert!(!root.join("dup.md").exists());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn display_path_strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            display_path(Path::new(r"\\?\E:\Notes\函数与极限\note.md")),
+            r"E:\Notes\函数与极限\note.md"
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\server\share\note.md")),
+            r"\\server\share\note.md"
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\unc\server\share\note.md")),
+            r"\\server\share\note.md"
+        );
+        let volume = Path::new(r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\note.md");
+        assert_eq!(Path::new(&display_path(volume)), volume);
     }
 
     #[test]

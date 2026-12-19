@@ -239,7 +239,7 @@ async fn save_document(
             .add_filter("Markdown", &["md", "markdown"])
             .set_file_name(name);
         if let Some(parent) = current.as_deref().and_then(|path| path.parent()) {
-            dialog = dialog.set_directory(parent);
+            dialog = dialog.set_directory(PathBuf::from(crate::documents::display_path(parent)));
         }
         let Some(path) = dialog.blocking_save_file() else {
             return Ok(None);
@@ -494,7 +494,7 @@ async fn workspace_create_file(
             .as_ref()
             .ok_or("No workspace folder")?
             .create_file(&folder_parts, &name)?;
-        Ok(path.to_string_lossy().into_owned())
+        Ok(crate::documents::display_path(&path))
     })
     .await
 }
@@ -633,7 +633,10 @@ async fn reveal_in_folder(app: AppHandle, parts: Vec<String>) -> Result<(), Stri
             .resolve(&parts)?;
         #[cfg(target_os = "windows")]
         let spawned = std::process::Command::new("explorer.exe")
-            .arg(format!("/select,\"{}\"", path.display()))
+            .arg(format!(
+                "/select,\"{}\"",
+                crate::documents::display_path(&path)
+            ))
             .spawn();
         #[cfg(target_os = "macos")]
         let spawned = std::process::Command::new("open")

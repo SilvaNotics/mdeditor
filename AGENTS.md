@@ -427,6 +427,14 @@ test's Tauri mock.
   and the context Export submenu. Do not describe that protocol as an arbitrary UI extension API.
   Plugin export actions draw no icon in either Export menu; both reserve the 15px icon column with
   `.menu-icon` or `.context-icon` so their labels align with the built-in PDF/EPUB/Word rows.
+- On Windows `Documents::path()` returns Rust's canonical verbatim path (`\\?\E:\...`). Pass
+  `documents::display_path()` as a plugin's `sourceDir` and at native dialog, Explorer and
+  frontend boundaries, and strip verbatim prefixes inside plugins before joining relative names:
+  Windows does not normalize `..` under a verbatim path, so `../attachments/...` silently misses
+  even though the directory exists. Strip only drive-absolute or case-insensitive UNC prefixes;
+  leave volume-GUID namespaces intact, and do not apply this transformation on POSIX where a
+  leading backslash is a literal filename character. Verify plugin exports with the verbatim
+  source directory the installed app actually sends, not only a plain path.
 
 ## Definition of done
 

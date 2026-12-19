@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.9 — 2026-12-19
+
+- Pass plugin actions the normal display source directory instead of the Windows canonical
+  `\\?\` path; Paper PDF 0.2.8 also normalizes verbatim source paths itself. Relative
+  attachments such as `../attachments/...` now embed through the desktop app instead of being
+  skipped as missing, which had printed only alt text and a blank first page.
+- Normalize Windows paths at the remaining shell boundaries: Save As default directories,
+  Reveal in folder, plugin import source directories, and created or imported path results.
+  Native dialogs and Explorer no longer receive canonical `\\?\` paths (including `\\?\UNC\`).
+
 ## 0.7.8 — 2026-12-19
 
 - Draw no icon for plugin export actions in the editor's right-click Export submenu, matching the

@@ -188,7 +188,7 @@ pub fn import(
     Ok(Some(ImportResult {
         title,
         markdown,
-        path: Some(path.to_string_lossy().into_owned()),
+        path: Some(crate::documents::display_path(&path)),
         file,
     }))
 }
